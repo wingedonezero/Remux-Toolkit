@@ -1,7 +1,7 @@
 # Tools: what is ported, what is not
 
 Every tool of the Python app (`python/remux_toolkit/tools/`), in its menu's
-order. The list the programs use is `src/app/catalog.cpp`; a test holds this
+order, then the tools the Python app never had ("new" under Batch). The list the programs use is `src/app/catalog.cpp`; a test holds this
 file against it (`tests/test_app.py`). A tool is **ported** when its code is
 in `src/tools/<id>/`, its page in `src/gui/tools/<id>/`, and its results are
 checked against the Python app's.
@@ -28,6 +28,7 @@ checked against the Python app's.
 | `crc_tool` | CRC/MD5 Integrity Tool | first | ported |
 | `tmm_cleaner` | TMM Cleaner | first | ported |
 | `mkv_lossless_keeper` | MKV Lossless Keeper | first | ported |
+| `segment_replacer` | Segment Replacer | new | ported |
 
 ## The first batch, in order
 
@@ -51,6 +52,48 @@ checked against the Python app's.
   In-Memory Hash" hashes the stream as it arrives instead of holding it whole.
 - **`video_renamer`**: the correlation mode runs in a GPU worker, as
   Video-Sync-GUI's does. Panako is not ported.
+
+## Tools the Python app never had
+
+### `segment_replacer`: one chapter's video replaced, frame for frame
+
+For a creditless ending (or opening) that a disc carries as a file of its
+own: the episode's chapter is replaced by that scene. Decided with the
+maintainer (2026-12-06):
+
+- **Only video frames are swapped.** The main file's audio, subtitles and
+  chapters are kept whole, so nothing after the piece moves; the
+  replacement's audio is not used. The two stretches must be the same number
+  of frames.
+- **Check before anything is written** (`check.cpp`): the same kind of video;
+  the same frame count; all four cuts on key frames with nothing leaning
+  across a cut; every frame of the piece, counted from its first frame, most
+  like the frame at the same place in the replacement (±3 frames tried); the
+  first and the last second each fitting best unmoved (±12 frames tried);
+  black frames of the replacement that would come in; what of the
+  replacement is left out. One failure and nothing is made.
+- **Our own cut** (`replace.cpp`): the video comes out of each file as an
+  H.264 stream (our ffmpeg, copied, not re-encoded), is cut into frames by
+  Disc-Remuxer's cutter (`libs/discparse`), and the frames are joined:
+  main's before, the replacement's piece, main's after. mkvmerge only packs
+  the joined video with the main file's other tracks, each frame at the time
+  the main file shows its frame; mkvpropedit then sets the track's frame
+  duration to the main file's own figure (mkvmerge rounds it otherwise).
+- **Checked after** against both sources: frame count and every frame's
+  time; every frame's stored picture data (MD5) against the source frame it
+  should be; the track's details; every other track's packets; the chapters;
+  and, when asked (on by default), every frame of all three files decoded and
+  the pictures compared. A new file that fails is removed.
+- The originals are only read. The new file goes next to the main file and
+  never over an existing one. The one work file (the joined video) is in
+  `temp/segment_replacer/` and removed when done.
+- A replacement whose track does not state its frame duration is judged by
+  its frames' own times; a main file that does not is refused.
+
+Left for later: H.264 only (HEVC and MPEG-2 need their cutters wired in and
+their own checks); progressive video only; one chapter a run. Held by
+`tests/test_segment_replacer.py` (a made episode and scene; skipped when the
+machine has no ffmpeg with libx264 to make them).
 
 ## Where a ported tool is not the Python tool
 

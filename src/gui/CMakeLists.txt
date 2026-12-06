@@ -29,6 +29,7 @@ add_executable(remux-toolkit
     tools/media_comparator/MediaComparatorPage.cpp tools/media_comparator/MediaComparatorPage.h
     tools/mkv_lossless_keeper/MkvLosslessKeeperPage.cpp tools/mkv_lossless_keeper/MkvLosslessKeeperPage.h
     tools/mkv_splitter/MkvSplitterPage.cpp tools/mkv_splitter/MkvSplitterPage.h
+    tools/segment_replacer/SegmentReplacerPage.cpp tools/segment_replacer/SegmentReplacerPage.h
     tools/tmm_cleaner/TmmCleanerPage.cpp tools/tmm_cleaner/TmmCleanerPage.h)
 
 # The window sees our modules' headers; it has no include path for FFmpeg or

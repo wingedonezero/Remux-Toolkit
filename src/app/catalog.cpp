@@ -6,8 +6,9 @@ namespace rtk {
 
 namespace {
 
-// The Python app's menu, top to bottom (python/remux_toolkit/gui/main_window.py).
-constexpr std::array<ToolInfo, 20> kTools = {{
+// The Python app's menu, top to bottom (python/remux_toolkit/gui/main_window.py),
+// then the tools the Python app never had.
+constexpr std::array<ToolInfo, 21> kTools = {{
     {"silence_checker", "Leading Silence Checker", "Leading Silence Checker", false},
     {"media_comparator", "Media Comparator", "Media Comparator", true},
     {"video_renamer", "Video Episode Renamer", "Video Episode Renamer", false},
@@ -28,6 +29,7 @@ constexpr std::array<ToolInfo, 20> kTools = {{
     {"crc_tool", "CRC/MD5 Integrity Tool", "CRC/MD5 Integrity Tool", true},
     {"tmm_cleaner", "TMM Cleaner", "TMM Cleaner", true},
     {"mkv_lossless_keeper", "MKV Lossless Keeper", "MKV Lossless Keeper", true},
+    {"segment_replacer", "Segment Replacer", "Segment Replacer", true},
 }};
 
 } // namespace

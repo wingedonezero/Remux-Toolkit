@@ -6,6 +6,7 @@
 #include "tools/media_comparator/MediaComparatorPage.h"
 #include "tools/mkv_lossless_keeper/MkvLosslessKeeperPage.h"
 #include "tools/mkv_splitter/MkvSplitterPage.h"
+#include "tools/segment_replacer/SegmentReplacerPage.h"
 #include "tools/tmm_cleaner/TmmCleanerPage.h"
 
 namespace {
@@ -16,12 +17,13 @@ struct Maker {
 };
 
 // One line per ported tool.
-constexpr std::array<Maker, 5> kMakers = {{
+constexpr std::array<Maker, 6> kMakers = {{
     {"crc_tool", [](const ToolContext &c, QWidget *p) -> ToolPage * { return new CrcToolPage(c, p); }},
     {"media_comparator", [](const ToolContext &c, QWidget *p) -> ToolPage * { return new MediaComparatorPage(c, p); }},
     {"mkv_lossless_keeper",
      [](const ToolContext &c, QWidget *p) -> ToolPage * { return new MkvLosslessKeeperPage(c, p); }},
     {"mkv_splitter", [](const ToolContext &c, QWidget *p) -> ToolPage * { return new MkvSplitterPage(c, p); }},
+    {"segment_replacer", [](const ToolContext &c, QWidget *p) -> ToolPage * { return new SegmentReplacerPage(c, p); }},
     {"tmm_cleaner", [](const ToolContext &c, QWidget *p) -> ToolPage * { return new TmmCleanerPage(c, p); }},
 }};
 

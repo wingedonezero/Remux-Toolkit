@@ -12,7 +12,8 @@ and gives back everything it held.
 
 The app is the **native one at the repo root: C++23 and Qt 6** (`src/`,
 `libs/`, `mk/`, `build.sh`, `tests/`). It is being ported tool by tool from
-a PyQt6 Python app, which is kept in `python/` as the reference. The build
+a PyQt6 Python app, which is kept in `python/` as the reference. A few
+tools are native only (`segment_replacer`); `docs/TOOLS.md` says which. The build
 and the layout follow the maintainer's Video-Sync-GUI and Disc-Remuxer.
 
 **`docs/TOOLS.md` is the list to work from**: which tools are ported, which
@@ -51,9 +52,11 @@ src/cli/            rtk, the command line: what a tool works out, without
                     the window (how tests compare with the Python app)
 src/tools/<id>/     a tool's own code: no Qt, no other tool's headers
 src/app/            the list of tools (catalog)
+src/gpu/            rtk-gpu, the GPU worker: the only program that links
+                    torch (/opt/libtorch); started for one task, then gone
 src/media/          the programs tools run (our ffmpeg / ffprobe, the
-                    installed MKVToolNix); the one module that will get
-                    FFmpeg's include path when a tool links its libraries
+                    installed MKVToolNix), Chromaprint, the GPU worker's
+                    launcher; the one module with FFmpeg's include path
 src/base/           errors as values, the log, running programs, the folders,
                     a tool's settings file, XML
 libs/               every library, built by us (libs/README.md)
@@ -93,7 +96,8 @@ python/             the Python app, frozen
 2. Its command in `src/cli/main.cpp` (`rtk <id> ...`).
 3. Its page in `src/gui/tools/<id>/`: listed in `src/gui/CMakeLists.txt`, one
    line in `src/gui/ToolPages.cpp`.
-4. Tests that hold it against the Python tool.
+4. Tests that hold it against the Python tool (a native-only tool: against
+   the files it makes, and its id in `NATIVE_ONLY` in `tests/test_app.py`).
 5. `ported = true` in `src/app/catalog.cpp`, and its row in `docs/TOOLS.md`.
 
 ## Libraries

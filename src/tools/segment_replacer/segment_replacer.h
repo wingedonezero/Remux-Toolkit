@@ -56,6 +56,7 @@ struct FileInfo {
     std::string codec_id;          // "V_MPEG4/ISO/AVC"
     int width = 0, height = 0;
     std::int64_t frame_duration_ns = 0;
+    bool duration_stated = true; // false: the track does not say, and it is worked out of the frames' times
     std::string language, track_name;
     std::string profile, pix_fmt, field_order;
     int level = 0;
@@ -71,12 +72,12 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel 
 
 struct Request {
     std::string main_file, replacement_file;
-    int main_chapter = 1;       // the chapter of the main file to replace, from 1
-    int replacement_first = 1;  // the replacement's chapters to use, first to last, from 1
-    int replacement_last = 1;   // (a replacement without chapters is used whole)
+    int main_chapter = 1;                 // the chapter of the main file to replace, from 1
+    int replacement_first = 1;            // the replacement's chapters to use, first to last, from 1
+    int replacement_last = 1;             // (a replacement without chapters is used whole)
     std::string suffix = " (creditless)"; // the new file is "<main's name><suffix>.mkv", beside the main file
-    bool decode_check = true;   // after: every frame decoded and compared too (some minutes)
-    std::string temp_folder;    // where the joined video stream is written while it works
+    bool decode_check = true;             // after: every frame decoded and compared too (some minutes)
+    std::string temp_folder;              // where the joined video stream is written while it works
 };
 
 enum class Verdict { Pass, Note, Fail };
@@ -89,8 +90,8 @@ struct Finding {
 
 // A run of frames of the piece whose pictures are not the same in the two files (credits, usually).
 struct Stretch {
-    int first = 0, last = 0;     // frames, counted from the piece's start
-    double mean_db = 0;          // how alike, in dB (higher: more alike)
+    int first = 0, last = 0; // frames, counted from the piece's start
+    double mean_db = 0;      // how alike, in dB (higher: more alike)
 };
 
 struct Report {

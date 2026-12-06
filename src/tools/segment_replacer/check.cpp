@@ -66,9 +66,11 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel)
     const Captured merged = run_capture({"mkvmerge", "-J", path}, cancel);
     if (!merged.started) return stop("mkvmerge is not installed (MKVToolNix)");
     const json data = json::parse(merged.out, nullptr, false);
-    if (!data.is_object() || !data.contains("tracks")) return stop(std::format("mkvmerge cannot read {}", py::basename(path)));
+    if (!data.is_object() || !data.contains("tracks"))
+        return stop(std::format("mkvmerge cannot read {}", py::basename(path)));
     if (data.contains("errors") && !data["errors"].empty())
-        return stop(std::format("mkvmerge cannot read {}: {}", py::basename(path), data["errors"][0].get<std::string>()));
+        return stop(
+            std::format("mkvmerge cannot read {}: {}", py::basename(path), data["errors"][0].get<std::string>()));
     if (data.value("container", json::object()).value("type", std::string()) != "Matroska")
         return stop(std::format("{} is not a Matroska file", py::basename(path)));
     for (const json &t : data["tracks"]) {
@@ -92,7 +94,8 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel)
     if (info.video_track < 0) return stop(std::format("{} has no video track", py::basename(path)));
 
     // the chapters, from mkvextract's standard output (nothing is written)
-    if (const Captured chapters = run_capture({"mkvextract", path, "chapters"}, cancel); chapters.ok && !py::is_blank(chapters.out))
+    if (const Captured chapters = run_capture({"mkvextract", path, "chapters"}, cancel);
+        chapters.ok && !py::is_blank(chapters.out))
         if (const auto root = parse_xml(chapters.out)) {
             for (const bool spaced : {true, false}) {
                 const std::string prefix = spaced ? "{urn:matroskachapters}" : "";
@@ -109,7 +112,8 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel)
                 if (!info.chapters.empty()) break;
             }
         }
-    std::sort(info.chapters.begin(), info.chapters.end(), [](const Chapter &a, const Chapter &b) { return a.start_ns < b.start_ns; });
+    std::sort(info.chapters.begin(), info.chapters.end(),
+              [](const Chapter &a, const Chapter &b) { return a.start_ns < b.start_ns; });
 
     const Captured stream = run_capture({ours("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
                                          "stream=profile,level,pix_fmt,field_order", "-of", "json", path},
@@ -124,8 +128,9 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel)
     }
 
     // every video frame as it is stored: when it is shown, and whether it is a key frame
-    const Captured packets = run_capture(
-        {ours("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path}, cancel);
+    const Captured packets = run_capture({ours("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                          "packet=pts_time,flags", "-of", "csv=p=0", path},
+                                         cancel);
     if (!packets.ok) return stop(std::format("ffprobe cannot list the video frames of {}", py::basename(path)));
     std::vector<std::pair<std::int64_t, bool>> stored;
     std::size_t at = 0;
@@ -138,7 +143,8 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel)
         if (comma == std::string_view::npos) continue;
         const auto seconds = py::to_float(line.substr(0, comma));
         if (!seconds) continue;
-        stored.emplace_back(py::round_half_even(*seconds * 1000.0), line.substr(comma + 1).find('K') != std::string_view::npos);
+        stored.emplace_back(py::round_half_even(*seconds * 1000.0),
+                            line.substr(comma + 1).find('K') != std::string_view::npos);
     }
     if (stored.empty()) return stop(std::format("{} has no video frames", py::basename(path)));
     for (const auto &frame : stored) info.stored_ms.push_back(frame.first);
@@ -146,6 +152,14 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel)
     for (const auto &frame : stored) {
         info.shown_ms.push_back(frame.first);
         info.shown_key.push_back(frame.second);
+    }
+    // A track that does not state how long a frame lasts: worked out of the
+    // frames' own times (whole ms, so right to within a ms over the file).
+    if (info.frame_duration_ns <= 0 && info.shown_ms.size() > 1) {
+        info.duration_stated = false;
+        info.frame_duration_ns =
+            static_cast<std::int64_t>(std::llround(static_cast<double>(info.shown_ms.back() - info.shown_ms.front()) *
+                                                   1e6 / static_cast<double>(info.shown_ms.size() - 1)));
     }
     return info;
 }
@@ -165,10 +179,12 @@ namespace {
 // The frame shown at that time; -1 when no frame starts within half a frame of it.
 int frame_at(const FileInfo &file, std::int64_t ns) {
     const double ms = static_cast<double>(ns) / 1e6;
-    const auto after = std::lower_bound(file.shown_ms.begin(), file.shown_ms.end(), static_cast<std::int64_t>(std::floor(ms)));
+    const auto after =
+        std::lower_bound(file.shown_ms.begin(), file.shown_ms.end(), static_cast<std::int64_t>(std::floor(ms)));
     int best = -1;
     double nearest = static_cast<double>(file.frame_duration_ns) / 2e6;
-    for (auto it = after == file.shown_ms.begin() ? after : after - 1; it != file.shown_ms.end() && it <= after + 1; ++it) {
+    for (auto it = after == file.shown_ms.begin() ? after : after - 1; it != file.shown_ms.end() && it <= after + 1;
+         ++it) {
         const double away = std::fabs(static_cast<double>(*it) - ms);
         if (away <= nearest) {
             nearest = away;
@@ -201,13 +217,16 @@ constexpr std::size_t kSmallPixels = static_cast<std::size_t>(kSmallWidth) * kSm
 struct Frames {
     int first = 0, count = 0; // the frames held: [first, first + count)
     std::vector<std::uint8_t> pixels;
-    const std::uint8_t *at(int frame) const { return pixels.data() + static_cast<std::size_t>(frame - first) * kSmallPixels; }
+    const std::uint8_t *at(int frame) const {
+        return pixels.data() + static_cast<std::size_t>(frame - first) * kSmallPixels;
+    }
     bool has(int frame) const { return frame >= first && frame < first + count; }
 };
 
 // The time to seek to so that decoding starts on that frame: half a frame before it.
 std::string seek_seconds(const FileInfo &file, int frame) {
-    const double ms = static_cast<double>(file.shown_ms[static_cast<std::size_t>(frame)]) - static_cast<double>(file.frame_duration_ns) / 2e6;
+    const double ms = static_cast<double>(file.shown_ms[static_cast<std::size_t>(frame)]) -
+                      static_cast<double>(file.frame_duration_ns) / 2e6;
     return std::format("{:.6f}", std::max(ms, 0.0) / 1000.0);
 }
 
@@ -217,10 +236,11 @@ Frames small_frames(const FileInfo &file, int first, int count, const std::atomi
     std::vector<std::string> args = {ours("ffmpeg"), "-nostdin", "-v", "error"};
     if (first > 0) args.insert(args.end(), {"-ss", seek_seconds(file, first)});
     args.insert(args.end(), {"-i", file.path, "-map", "0:v:0", "-frames:v", std::to_string(count), "-vf",
-                             std::format("scale={}:{}:flags=area,format=gray", kSmallWidth, kSmallHeight), "-fps_mode", "passthrough",
-                             "-f", "rawvideo", "-"});
+                             std::format("scale={}:{}:flags=area,format=gray", kSmallWidth, kSmallHeight), "-fps_mode",
+                             "passthrough", "-f", "rawvideo", "-"});
     frames.pixels.reserve(static_cast<std::size_t>(count) * kSmallPixels);
-    run_capture(args, cancel, [&](std::string_view bytes) { frames.pixels.insert(frames.pixels.end(), bytes.begin(), bytes.end()); });
+    run_capture(args, cancel,
+                [&](std::string_view bytes) { frames.pixels.insert(frames.pixels.end(), bytes.begin(), bytes.end()); });
     frames.count = static_cast<int>(frames.pixels.size() / kSmallPixels);
     return frames;
 }
@@ -228,7 +248,8 @@ Frames small_frames(const FileInfo &file, int first, int count, const std::atomi
 // How far apart two pictures are: the mean difference of their pixels (0: the same picture).
 double distance(const std::uint8_t *a, const std::uint8_t *b) {
     std::uint64_t sum = 0;
-    for (std::size_t i = 0; i < kSmallPixels; i++) sum += static_cast<std::uint64_t>(std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])));
+    for (std::size_t i = 0; i < kSmallPixels; i++)
+        sum += static_cast<std::uint64_t>(std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])));
     return static_cast<double>(sum) / static_cast<double>(kSmallPixels);
 }
 
@@ -301,84 +322,110 @@ Result<Report> check(const Request &request, const Progress &progress, const std
     // ---- the two stretches ----
     const auto chapters = static_cast<int>(m.chapters.size());
     if (request.main_chapter < 1 || request.main_chapter > chapters) {
-        find("Chapter", Verdict::Fail, std::format("The main file has {} chapter(s); there is no chapter {}.", chapters, request.main_chapter));
+        find("Chapter", Verdict::Fail,
+             std::format("The main file has {} chapter(s); there is no chapter {}.", chapters, request.main_chapter));
         return report;
     }
     report.main_first = frame_at(m, m.chapters[static_cast<std::size_t>(request.main_chapter - 1)].start_ns);
-    report.main_end = request.main_chapter < chapters ? frame_at(m, m.chapters[static_cast<std::size_t>(request.main_chapter)].start_ns) : m_total;
+    report.main_end = request.main_chapter < chapters
+                          ? frame_at(m, m.chapters[static_cast<std::size_t>(request.main_chapter)].start_ns)
+                          : m_total;
     const auto r_chapters = static_cast<int>(r.chapters.size());
     if (r_chapters == 0) {
         report.replacement_first = 0;
         report.replacement_end = r_total;
-    } else if (request.replacement_first < 1 || request.replacement_last < request.replacement_first || request.replacement_last > r_chapters) {
+    } else if (request.replacement_first < 1 || request.replacement_last < request.replacement_first ||
+               request.replacement_last > r_chapters) {
         find("Chapter", Verdict::Fail,
-             std::format("The replacement has {} chapter(s); chapters {} to {} cannot be used.", r_chapters, request.replacement_first,
-                         request.replacement_last));
+             std::format("The replacement has {} chapter(s); chapters {} to {} cannot be used.", r_chapters,
+                         request.replacement_first, request.replacement_last));
         return report;
     } else {
-        report.replacement_first = frame_at(r, r.chapters[static_cast<std::size_t>(request.replacement_first - 1)].start_ns);
-        report.replacement_end = request.replacement_last < r_chapters ? frame_at(r, r.chapters[static_cast<std::size_t>(request.replacement_last)].start_ns) : r_total;
+        report.replacement_first =
+            frame_at(r, r.chapters[static_cast<std::size_t>(request.replacement_first - 1)].start_ns);
+        report.replacement_end =
+            request.replacement_last < r_chapters
+                ? frame_at(r, r.chapters[static_cast<std::size_t>(request.replacement_last)].start_ns)
+                : r_total;
     }
     if (report.main_first < 0 || report.main_end < 0 || report.replacement_first < 0 || report.replacement_end < 0) {
-        find("Chapter", Verdict::Fail, "A chapter mark does not sit on the start of a frame, so the stretch cannot be told to the frame.");
+        find("Chapter", Verdict::Fail,
+             "A chapter mark does not sit on the start of a frame, so the stretch cannot be told to the frame.");
         return report;
     }
     const int S = report.main_first, E = report.main_end, R0 = report.replacement_first, R1 = report.replacement_end;
     const int piece = E - S, given = R1 - R0;
     find("The piece", Verdict::Pass,
-         std::format("Main file: chapter {} is frames {} to {} ({} to {}), {} frames. Replacement: frames {} to {} ({} to {}), {} frames.",
-                     request.main_chapter, S, E - 1, frame_time(m, S), frame_time(m, E), piece, R0, R1 - 1, frame_time(r, R0),
-                     frame_time(r, R1), given));
+         std::format("Main file: chapter {} is frames {} to {} ({} to {}), {} frames. Replacement: frames {} to {} ({} "
+                     "to {}), {} frames.",
+                     request.main_chapter, S, E - 1, frame_time(m, S), frame_time(m, E), piece, R0, R1 - 1,
+                     frame_time(r, R0), frame_time(r, R1), given));
 
     // ---- the same kind of video ----
+    // A replacement that does not state its frame duration has it from its
+    // frames' times, right to within a ms over the whole file.
+    const bool same_pace = r.duration_stated
+                               ? m.frame_duration_ns == r.frame_duration_ns
+                               : std::abs(static_cast<double>(m.frame_duration_ns - r.frame_duration_ns)) <=
+                                     1e6 / static_cast<double>(std::max<std::size_t>(r.shown_ms.size(), 2) - 1) + 1.0;
     if (m.codec_id != "V_MPEG4/ISO/AVC" || r.codec_id != "V_MPEG4/ISO/AVC")
         find("Video format", Verdict::Fail,
              std::format("Only H.264 video is handled so far (main: {}, replacement: {}).", m.codec, r.codec));
-    else if (m.width != r.width || m.height != r.height || m.frame_duration_ns != r.frame_duration_ns || m.pix_fmt != r.pix_fmt)
+    else if (!m.duration_stated || m.frame_duration_ns <= 0)
         find("Video format", Verdict::Fail,
-             std::format("The two videos are not the same kind: {}x{} {} at {} ns a frame against {}x{} {} at {} ns.", m.width, m.height,
-                         m.pix_fmt, m.frame_duration_ns, r.width, r.height, r.pix_fmt, r.frame_duration_ns));
+             "The main file's video track does not state how long a frame lasts (a file of varying frame rate, as a "
+             "rule): not handled.");
+    else if (m.width != r.width || m.height != r.height || !same_pace || m.pix_fmt != r.pix_fmt)
+        find("Video format", Verdict::Fail,
+             std::format("The two videos are not the same kind: {}x{} {} at {} ns a frame against {}x{} {} at {} ns.",
+                         m.width, m.height, m.pix_fmt, m.frame_duration_ns, r.width, r.height, r.pix_fmt,
+                         r.frame_duration_ns));
     else if (m.field_order != "progressive" || r.field_order != "progressive")
-        find("Video format", Verdict::Fail, "Interlaced video is not handled: a frame there can be two separately stored fields.");
+        find("Video format", Verdict::Fail,
+             "Interlaced video is not handled: a frame there can be two separately stored fields.");
     else
         find("Video format", m.profile == r.profile && m.level == r.level ? Verdict::Pass : Verdict::Note,
-             std::format("Both are H.264 {} level {}, {}x{}, {}, {:.3f} frames a second{}.", m.profile, m.level / 10.0, m.width, m.height,
-                         m.pix_fmt, 1e9 / static_cast<double>(m.frame_duration_ns),
+             std::format("Both are H.264 {} level {}, {}x{}, {}, {:.3f} frames a second{}.", m.profile, m.level / 10.0,
+                         m.width, m.height, m.pix_fmt, 1e9 / static_cast<double>(m.frame_duration_ns),
                          m.profile == r.profile && m.level == r.level
                              ? ""
-                             : std::format(" (the replacement is {} level {}, which a player takes in its stride)", r.profile, r.level / 10.0)));
+                             : std::format(" (the replacement is {} level {}, which a player takes in its stride)",
+                                           r.profile, r.level / 10.0)));
 
     // ---- as many frames ----
     if (piece <= 0 || given <= 0)
         find("Frame count", Verdict::Fail, "One of the two stretches holds no frames.");
     else if (piece != given)
         find("Frame count", Verdict::Fail,
-             std::format("The chapter is {} frames and the replacement {}: {} frame(s) {}. They must be the same, or every frame after "
+             std::format("The chapter is {} frames and the replacement {}: {} frame(s) {}. They must be the same, or "
+                         "every frame after "
                          "the piece would move and the sound would no longer fit.",
                          piece, given, std::abs(piece - given), given > piece ? "too many" : "too few"));
     else
-        find("Frame count", Verdict::Pass, std::format("Both stretches are {} frames: nothing after the piece moves.", piece));
+        find("Frame count", Verdict::Pass,
+             std::format("Both stretches are {} frames: nothing after the piece moves.", piece));
 
     // ---- every cut on a key frame, nothing leaning across ----
     {
         std::vector<std::string> problems;
         const auto look = [&](const FileInfo &file, int frame, const char *where) {
             if (const std::string problem = cut_problem(file, frame); !problem.empty())
-                problems.push_back(std::format("{} (frame {} at {}): {}", where, frame, frame_time(file, frame), problem));
+                problems.push_back(
+                    std::format("{} (frame {} at {}): {}", where, frame, frame_time(file, frame), problem));
         };
         look(m, S, "where the piece starts in the main file");
         look(m, E, "where the piece ends in the main file");
         look(r, R0, "where the replacement starts");
         look(r, R1, "where the replacement ends");
         if (problems.empty())
-            find("Cut points", Verdict::Pass, "All four cuts fall on key frames, and no frame leans on one from the other side of a cut.");
+            find("Cut points", Verdict::Pass,
+                 "All four cuts fall on key frames, and no frame leans on one from the other side of a cut.");
         else
-            find("Cut points", Verdict::Fail,
-                 "The video cannot be cut there without re-encoding: " + py::strip([&] {
-                     std::string all;
-                     for (const std::string &p : problems) all += p + "; ";
-                     return all;
-                 }()));
+            find("Cut points", Verdict::Fail, "The video cannot be cut there without re-encoding: " + py::strip([&] {
+                                                  std::string all;
+                                                  for (const std::string &p : problems) all += p + "; ";
+                                                  return all;
+                                              }()));
     }
     if (failed || piece != given) return report;
 
@@ -393,8 +440,9 @@ Result<Report> check(const Request &request, const Progress &progress, const std
     if (cancel && cancel->load()) return stop("stopped");
     if (mf.count != piece || rf.count != r_to - r_from) {
         find("Pictures", Verdict::Fail,
-             std::format("The frames could not all be decoded ({} of {} of the main file's, {} of {} of the replacement's).", mf.count, piece,
-                         rf.count, r_to - r_from));
+             std::format(
+                 "The frames could not all be decoded ({} of {} of the main file's, {} of {} of the replacement's).",
+                 mf.count, piece, rf.count, r_to - r_from));
         return report;
     }
     say("Comparing the pictures", 90);
@@ -441,20 +489,27 @@ Result<Report> check(const Request &request, const Progress &progress, const std
              "The picture hardly moves anywhere in the piece, so the pictures cannot tell whether it is in step.");
     else if (longest_run >= 4 || share < 97.0)
         find("Frame for frame", Verdict::Fail,
-             std::format("The replacement is not in step with the chapter. Of the {} frames that can be told apart from their neighbours, "
-                         "{} ({:.1f}%) are most like their own partner and {} are most like another frame; from frame {} of the piece "
+             std::format("The replacement is not in step with the chapter. Of the {} frames that can be told apart "
+                         "from their neighbours, "
+                         "{} ({:.1f}%) are most like their own partner and {} are most like another frame; from frame "
+                         "{} of the piece "
                          "({}) on, {} frames in a row are {} frame(s) {}.",
-                         own + elsewhere, own, share, elsewhere, worst_start, frame_time(m, S + std::max(worst_start, 0)), longest_run,
-                         std::abs(first_off_by), first_off_by > 0 ? "late in the replacement" : "early in the replacement"))
-        ;
+                         own + elsewhere, own, share, elsewhere, worst_start,
+                         frame_time(m, S + std::max(worst_start, 0)), longest_run, std::abs(first_off_by),
+                         first_off_by > 0 ? "late in the replacement" : "early in the replacement"));
     else
         find("Frame for frame", Verdict::Pass,
-             std::format("Counted from the piece's first frame, every frame pairs with the frame at the same place in the replacement: of "
-                         "the {} frames that can be told apart from their neighbours, {} ({:.1f}%) are most like their own partner{}. "
-                         "({} frames show a still picture, where neighbours look the same.)",
-                         own + elsewhere, own, share,
-                         elsewhere ? std::format("; {} single frame(s) look more like a neighbour, none of them in a run", elsewhere) : "",
-                         cannot_tell));
+             std::format(
+                 "Counted from the piece's first frame, every frame pairs with the frame at the same place in the "
+                 "replacement: of "
+                 "the {} frames that can be told apart from their neighbours, {} ({:.1f}%) are most like their own "
+                 "partner{}. "
+                 "({} frames show a still picture, where neighbours look the same.)",
+                 own + elsewhere, own, share,
+                 elsewhere
+                     ? std::format("; {} single frame(s) look more like a neighbour, none of them in a run", elsewhere)
+                     : "",
+                 cannot_tell));
 
     // The two joins: the whole first and last second moved a frame at a time. Where does it fit best?
     const auto fit = [&](int from, int frames) {
@@ -496,19 +551,22 @@ Result<Report> check(const Request &request, const Progress &progress, const std
         const double edge_db = db[static_cast<std::size_t>(start ? 0 : piece - 1)];
         if (black > 0)
             find(name, Verdict::Fail,
-                 std::format("The replacement has {} black frame(s) at its {} where the main file has picture.", black, start ? "start" : "end"));
+                 std::format("The replacement has {} black frame(s) at its {} where the main file has picture.", black,
+                             start ? "start" : "end"));
         else if (clear && shift != 0)
             find(name, Verdict::Fail,
-                 std::format("The {} second fits best with the replacement moved {} frame(s) {}: its {} frame is not the chapter's {} frame.",
-                             start ? "first" : "last", std::abs(shift), shift > 0 ? "later" : "earlier", start ? "first" : "last",
-                             start ? "first" : "last"))
-            ;
+                 std::format("The {} second fits best with the replacement moved {} frame(s) {}: its {} frame is not "
+                             "the chapter's {} frame.",
+                             start ? "first" : "last", std::abs(shift), shift > 0 ? "later" : "earlier",
+                             start ? "first" : "last", start ? "first" : "last"));
         else
             find(name, clear ? Verdict::Pass : Verdict::Note,
-                 std::format("The {} frame of the replacement is the chapter's {} frame ({:.1f} dB alike){}.", start ? "first" : "last",
-                             start ? "first" : "last", edge_db,
-                             clear ? std::format("; moving the replacement a frame either way fits the {} second worse", start ? "first" : "last")
-                                   : "; the picture is still there, so the frames around it cannot confirm it (the whole piece does, above)"));
+                 std::format("The {} frame of the replacement is the chapter's {} frame ({:.1f} dB alike){}.",
+                             start ? "first" : "last", start ? "first" : "last", edge_db,
+                             clear ? std::format("; moving the replacement a frame either way fits the {} second worse",
+                                                 start ? "first" : "last")
+                                   : "; the picture is still there, so the frames around it cannot confirm it (the "
+                                     "whole piece does, above)"));
     }
 
     // what lies just outside the replacement's stretch, for the record
@@ -546,7 +604,8 @@ Result<Report> check(const Request &request, const Progress &progress, const std
         }
     }
     find("Pictures that differ", Verdict::Note,
-         std::format("{} of the {} frames are the same picture in both files; {} differ, in {} stretch(es) (credits over the picture, "
+         std::format("{} of the {} frames are the same picture in both files; {} differ, in {} stretch(es) (credits "
+                     "over the picture, "
                      "as a rule).",
                      report.frames_alike, piece, piece - report.frames_alike, report.differing.size()));
 
@@ -555,12 +614,13 @@ Result<Report> check(const Request &request, const Progress &progress, const std
     return report;
 }
 
-std::vector<std::uint8_t> frame_picture(const FileInfo &file, int frame, int width, int height, const std::atomic<bool> *cancel) {
+std::vector<std::uint8_t> frame_picture(const FileInfo &file, int frame, int width, int height,
+                                        const std::atomic<bool> *cancel) {
     if (frame < 0 || frame >= static_cast<int>(file.shown_ms.size())) return {};
     std::vector<std::string> args = {ours("ffmpeg"), "-nostdin", "-v", "error"};
     if (frame > 0) args.insert(args.end(), {"-ss", seek_seconds(file, frame)});
-    args.insert(args.end(), {"-i", file.path, "-map", "0:v:0", "-frames:v", "1", "-vf", std::format("scale={}:{}", width, height),
-                             "-pix_fmt", "rgb24", "-f", "rawvideo", "-"});
+    args.insert(args.end(), {"-i", file.path, "-map", "0:v:0", "-frames:v", "1", "-vf",
+                             std::format("scale={}:{}", width, height), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"});
     std::vector<std::uint8_t> pixels;
     run_capture(args, cancel, [&](std::string_view bytes) { pixels.insert(pixels.end(), bytes.begin(), bytes.end()); });
     if (pixels.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3) return {};

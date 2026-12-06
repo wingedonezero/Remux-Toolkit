@@ -21,13 +21,18 @@ def test_unknown_command_is_usage():
     assert "usage" in done.stderr
 
 
+# tools the Python app never had
+NATIVE_ONLY = {"segment_replacer"}
+
+
 def test_tools_are_the_python_apps():
-    """Every tool folder of the Python app is in the list, once, and nothing else."""
+    """Every tool folder of the Python app is in the list, once, and nothing else but the native-only tools."""
     listed = [t["id"] for t in rtk_json("tools")]
     folders = sorted(
         p.name for p in (ROOT / "python" / "remux_toolkit" / "tools").iterdir() if p.is_dir() and p.name != "__pycache__"
     )
-    assert sorted(listed) == folders
+    assert sorted(set(listed) - NATIVE_ONLY) == folders
+    assert NATIVE_ONLY <= set(listed)
     assert len(set(listed)) == len(listed)
 
 
