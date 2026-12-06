@@ -59,12 +59,19 @@ MediaComparatorPage::MediaComparatorPage(const ToolContext &context, QWidget *pa
     file2_ = new QLineEdit;
     filesLayout->addRow(QStringLiteral("File 1 Path:"), file1_);
     filesLayout->addRow(QStringLiteral("File 2 Path:"), file2_);
+    file1_->setToolTip(QStringLiteral("Full path of the first file. Its streams are the ones looked for in File 2."));
+    file2_->setToolTip(QStringLiteral("Full path of the second file."));
     layout->addWidget(files);
 
     auto *actionRow = new QHBoxLayout;
     actionRow->addWidget(new QLabel(QStringLiteral("Action Type:")));
     action_ = new QComboBox;
     action_->addItems({QStringLiteral("Compare Streams"), QStringLiteral("Aligned Audio Comparison")});
+    action_->setItemData(0, QStringLiteral("Hash every stream of both files and report which streams of File 1\n"
+            "have an identical stream in File 2, whatever order they are in."), Qt::ToolTipRole);
+    action_->setItemData(1, QStringLiteral("For audio that is the same but starts later in one file: measures the silence\n"
+            "at the start of each, trims the difference off, decodes and compares."), Qt::ToolTipRole);
+    action_->setToolTip(QStringLiteral("What to do with the two files. Hover an entry in the list for what it does."));
     actionRow->addWidget(action_, 1);
     layout->addLayout(actionRow);
 
@@ -76,6 +83,18 @@ MediaComparatorPage::MediaComparatorPage(const ToolContext &context, QWidget *pa
     streamType_->addItems({QStringLiteral("All"), QStringLiteral("Video"), QStringLiteral("Audio"), QStringLiteral("Subtitle")});
     method_ = new QComboBox;
     for (const std::string_view name : cmp::methods()) method_->addItem(qs(name));
+    streamType_->setToolTip(QStringLiteral("Which streams to hash: all of them, or only video, audio or subtitle streams."));
+    method_->setItemData(0, QStringLiteral("Hashes the stored packets as they are, without decoding. Fast.\n"
+            "Matches only when the two streams are stored byte-for-byte the same."), Qt::ToolTipRole);
+    method_->setItemData(1, QStringLiteral("Decodes the stream and hashes the result. Slow, but matches streams that hold\n"
+            "the same picture or sound stored differently (e.g. FLAC and WAV of one recording)."), Qt::ToolTipRole);
+    method_->setItemData(2, QStringLiteral("Like Stream Copy, through ffmpeg's streamhash muxer. A second opinion\n"
+            "when Stream Copy disagrees with what you expect."), Qt::ToolTipRole);
+    method_->setItemData(3, QStringLiteral("Writes the stream out in its raw format (no container) and hashes that.\n"
+            "Ignores container framing. Only for codecs with a raw format: TrueHD, AC-3, DTS, AAC,\n"
+            "FLAC, Opus, Vorbis, H.264, HEVC, MPEG-2, SRT, ASS, PCM."), Qt::ToolTipRole);
+    method_->setToolTip(QStringLiteral("How each stream is hashed. Hover an entry in the list for what it does.\n"
+            "If one method says \"no match\", another may still show the content is the same."));
     compareLayout->addRow(QStringLiteral("Stream Type:"), streamType_);
     compareLayout->addRow(QStringLiteral("Hashing Method:"), method_);
     options_->addWidget(comparePanel);
@@ -115,6 +134,22 @@ MediaComparatorPage::MediaComparatorPage(const ToolContext &context, QWidget *pa
     detectLayout->addRow(QStringLiteral("Detection window (ms):"), winMs_);
     detectLayout->addRow(QStringLiteral("Threshold (dB):"), noiseDb_);
     detectLayout->addRow(QStringLiteral("Min-gap (ms):"), minGap_);
+    idx1_->setToolTip(QStringLiteral("The stream number (as ffprobe numbers them, from 0) of the audio stream in File 1\n"
+            "whose leading silence is measured. If it is not an audio stream, the first one is used."));
+    idx2_->setToolTip(QStringLiteral("The same for File 2."));
+    alignAuto_->setToolTip(QStringLiteral("Auto-detect: measure the silence at the start of both streams and trim the difference\n"
+            "from the file with more (when they differ by 100 ms or more).\n"
+            "Manual: trim \"Align Offset\" from the file chosen in \"Trim from\"."));
+    alignApplyTo_->setToolTip(QStringLiteral("Manual offset: the file the offset is trimmed from. Auto-detect chooses this itself\n"
+            "when it finds a difference."));
+    offsetMs_->setToolTip(QStringLiteral("Manual offset: how much to trim off the start, in milliseconds.\n"
+            "Also used when auto-detect finds less than 100 ms of difference."));
+    normSr_->setToolTip(QStringLiteral("Resample both to this rate before hashing, so files at different rates can match.\n"
+            "Blank means 48000. 0 keeps each stream's own rate."));
+    normCh_->setToolTip(QStringLiteral("Downmix or upmix both to this many channels before hashing. Blank keeps each stream's own."));
+    winMs_->setToolTip(QStringLiteral("Auto-detect: how much of the start of each stream is searched for silence."));
+    noiseDb_->setToolTip(QStringLiteral("Auto-detect: anything quieter than this counts as silence. Lower (e.g. -70) is stricter."));
+    minGap_->setToolTip(QStringLiteral("Auto-detect: the shortest stretch that counts as silence."));
     alignLayout->addLayout(r1);
     alignLayout->addLayout(r2);
     alignLayout->addLayout(r3);
@@ -126,6 +161,7 @@ MediaComparatorPage::MediaComparatorPage(const ToolContext &context, QWidget *pa
 
     run_ = new QPushButton(QStringLiteral("Run Action"));
     connect(run_, &QPushButton::clicked, this, [this] { startAction(); });
+    run_->setToolTip(QStringLiteral("Run the chosen action on the two files. Nothing is written to disk; the report appears below."));
     layout->addWidget(run_);
 
     progress_ = new QProgressBar;

@@ -92,3 +92,12 @@ def test_tool_tabs_open_and_close(home: Path):
         assert list((home / "temp" / tool).iterdir()) == []
     assert "rename_files = true" in (home / "config" / "crc_tool.toml").read_text()
     assert "del_subs = false" in (home / "config" / "tmm_cleaner.toml").read_text()
+
+
+def test_every_control_has_a_tooltip(home: Path):
+    """No option of a ported tool's page is silent on hover."""
+    ported = [t["id"] for t in rtk_json("tools") if t["ported"]]
+    args = [a for tool in ported for a in ("--open", tool)]
+    env = dict(os.environ, RTK_HOME=str(home), QT_QPA_PLATFORM="offscreen")
+    done = subprocess.run([str(RTK_GUI), *args, "--check-tooltips", "--smoke-test"], capture_output=True, text=True, env=env, timeout=60)
+    assert done.stdout == "" and done.returncode == 0, "controls without a tooltip:\n" + done.stdout

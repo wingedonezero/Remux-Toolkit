@@ -107,6 +107,18 @@ TmmCleanerPage::TmmCleanerPage(const ToolContext &context, QWidget *parent)
     optRecurse_ = new QCheckBox(QStringLiteral("Include sub-folders (TV seasons)"));
     optRmdirs_ = new QCheckBox(QStringLiteral("Remove emptied folders"));
 
+    optImages_->setToolTip(QStringLiteral("Flag artwork for deletion: .jpg .jpeg .png .tbn .webp .gif .bmp\n"
+            "(posters, fanart, banners, thumbnails)."));
+    optNfo_->setToolTip(QStringLiteral("Flag .nfo metadata files for deletion."));
+    optSubs_->setToolTip(QStringLiteral("Flag subtitle files for deletion: .srt .sub .ass .ssa .idx .vtt .smi\n"
+            "Off by default: subtitles are usually wanted."));
+    optRecurse_->setToolTip(QStringLiteral("Checked: sub-folders are scanned too (season folders of a TV show).\n"
+            "Unchecked: only the files directly inside each dropped folder.\n"
+            "Folders reached through a link are never entered."));
+    optRmdirs_->setToolTip(QStringLiteral("After deleting, remove sub-folders that are now empty. The dropped folder itself is never removed."));
+    opts->setToolTip(QStringLiteral("Only files with one of the listed extensions are ever flagged.\n"
+            "Media files, .txt files, files without an extension and links are never deleted, whatever is checked.\n"
+            "Changing an option rescans every folder."));
     for (const rtk::Error &problem : settings_.load()) rtk::log_error(problem);
     optImages_->setChecked(settings_.flag("del_images"));
     optNfo_->setChecked(settings_.flag("del_nfo"));
@@ -144,6 +156,10 @@ TmmCleanerPage::TmmCleanerPage(const ToolContext &context, QWidget *parent)
     connect(remove, &QPushButton::clicked, this, [this] { removeSelectedFolders(); });
     auto *clear = new QPushButton(QStringLiteral("Clear"));
     connect(clear, &QPushButton::clicked, this, [this] { clearAll(); });
+    add->setToolTip(QStringLiteral("Choose a media folder to scan. Folders can also be dragged onto this page."));
+    remove->setToolTip(QStringLiteral("Take the selected folders off the list. Nothing on disk is changed."));
+    clear->setToolTip(QStringLiteral("Take every folder off the list. Nothing on disk is changed."));
+    folderList_->setToolTip(QStringLiteral("The folders to clean. Select one to see the files flagged in it."));
     for (QPushButton *b : {add, remove, clear}) leftButtons->addWidget(b);
     leftLayout->addLayout(leftButtons);
 
@@ -174,6 +190,11 @@ TmmCleanerPage::TmmCleanerPage(const ToolContext &context, QWidget *parent)
     connect(uncheck, &QPushButton::clicked, this, [this] { setAllChecks(false); });
     auto *keep = new QPushButton(QStringLiteral("Keep selected"));
     connect(keep, &QPushButton::clicked, this, [this] { setSelectedChecks(false); });
+    check->setToolTip(QStringLiteral("Mark every file shown for deletion."));
+    uncheck->setToolTip(QStringLiteral("Keep every file shown: none of them will be deleted."));
+    keep->setToolTip(QStringLiteral("Uncheck the rows that are selected (highlighted), so those files are kept."));
+    tree_->setToolTip(QStringLiteral("The files flagged in the selected folder. A checked file will be deleted; uncheck it to keep it.\n"
+            "Hover a file for its full path."));
     rightButtons->addWidget(check);
     rightButtons->addWidget(uncheck);
     rightButtons->addWidget(keep);
@@ -194,7 +215,11 @@ TmmCleanerPage::TmmCleanerPage(const ToolContext &context, QWidget *parent)
     delete_->setStyleSheet(QStringLiteral("QPushButton{background:#c0392b;color:white;font-weight:bold;padding:6px;}"
                                           "QPushButton:hover{background:#e74c3c;}"));
     connect(delete_, &QPushButton::clicked, this, [this] { doDelete(); });
+    scan->setToolTip(QStringLiteral("Scan every folder on the list again with the options above. Earlier unchecks are lost."));
+    delete_->setToolTip(QStringLiteral("Permanently delete every checked file in every folder on the list, after asking once.\n"
+            "Files are removed directly, not sent to the trash. This cannot be undone."));
     summary_ = new QLabel(QStringLiteral("Nothing scanned yet."));
+    summary_->setToolTip(QStringLiteral("Checked files across all folders, and the space deleting them frees."));
     action->addWidget(scan);
     action->addWidget(delete_);
     action->addStretch(1);

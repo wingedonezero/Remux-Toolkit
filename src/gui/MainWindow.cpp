@@ -3,6 +3,8 @@
 #include <utility>
 
 #include <QAction>
+#include <QAbstractButton>
+#include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -12,6 +14,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QTabBar>
 #include <QTabWidget>
 
 #include "ToolPages.h"
@@ -90,6 +93,32 @@ void MainWindow::clickButtons(const QStringList &steps) {
         }
         QCoreApplication::processEvents();
     }
+}
+
+QStringList MainWindow::controlsWithoutTooltip() const {
+    QStringList missing;
+    for (const auto &[id, page] : open_) {
+        for (QWidget *widget : page->findChildren<QWidget *>()) {
+            if (!widget->toolTip().isEmpty()) continue;
+            QWidget *parent = widget->parentWidget();
+            // the parts a control is built of are not controls of their own
+            if (qobject_cast<QAbstractSpinBox *>(parent) || qobject_cast<QComboBox *>(parent) ||
+                qobject_cast<QAbstractItemView *>(parent) || qobject_cast<QTabBar *>(parent) ||
+                widget->objectName().startsWith(QLatin1String("qt_")) || widget->inherits("QComboBoxPrivateContainer") ||
+                widget->inherits("QComboBoxListView") || (parent && parent->inherits("QComboBoxPrivateContainer")))
+                continue;
+            QString text;
+            if (const auto *button = qobject_cast<QAbstractButton *>(widget))
+                text = button->text();
+            else if (const auto *box = qobject_cast<QLineEdit *>(widget))
+                text = box->placeholderText();
+            else if (!qobject_cast<QComboBox *>(widget) && !qobject_cast<QAbstractSpinBox *>(widget) &&
+                     !(qobject_cast<QAbstractItemView *>(widget)))
+                continue;
+            missing.append(QStringLiteral("%1: %2 '%3'").arg(qs(id), QString::fromLatin1(widget->metaObject()->className()), text));
+        }
+    }
+    return missing;
 }
 
 void MainWindow::saveScreenshots(const QString &folder) {

@@ -71,6 +71,24 @@ class DropTree : public QTreeWidget {
     }
 };
 
+QString audioTip(std::string_view key) {
+    if (key == "dts_core") return QStringLiteral("Remove plain DTS tracks (the lossy core, DTS-ES, DTS 96/24).\n"
+            "DTS-HD Master Audio is lossless and is never matched by this.");
+    if (key == "dts_hra") return QStringLiteral("Remove DTS-HD High Resolution and DTS Express tracks (both lossy).");
+    if (key == "ac3") return QStringLiteral("Remove AC-3 (Dolby Digital) tracks.");
+    if (key == "eac3") return QStringLiteral("Remove E-AC-3 (Dolby Digital Plus) tracks, Atmos-in-E-AC-3 included.");
+    if (key == "aac") return QStringLiteral("Remove AAC tracks.");
+    if (key == "mp3") return QStringLiteral("Remove MP3 and MP2 (MPEG audio) tracks.");
+    if (key == "opus") return QStringLiteral("Remove Opus tracks. Off by default.");
+    return QStringLiteral("Remove Vorbis tracks. Off by default.");
+}
+QString subTip(std::string_view key) {
+    if (key == "srt") return QStringLiteral("Remove SRT (SubRip) text subtitle tracks.");
+    if (key == "ass") return QStringLiteral("Remove SSA / ASS styled text subtitle tracks.");
+    if (key == "pgs") return QStringLiteral("Remove PGS picture subtitle tracks (Blu-ray).");
+    return QStringLiteral("Remove VobSub picture subtitle tracks (DVD).");
+}
+
 // The setting a category's checkbox is kept under.
 std::string audioKey(std::string_view category) {
     return "remove_" + std::string(category);
@@ -126,11 +144,14 @@ MkvLosslessKeeperPage::MkvLosslessKeeperPage(const ToolContext &context, QWidget
         auto *box = new QCheckBox(qs(c.label));
         box->setChecked(c.checked);
         connect(box, &QCheckBox::checkStateChanged, this, refresh);
+        box->setToolTip(audioTip(c.key));
         audioBoxes_.emplace_back(std::string(c.key), box);
         (index++ < 4 ? col1 : col2)->addWidget(box);
     }
     auto *lossless = new QLabel(qs(keeper::kLosslessLabel));
     lossless->setStyleSheet(QStringLiteral("color: green;"));
+    lossless->setToolTip(QStringLiteral("These, WavPack, and any codec this tool does not know are never removed for their codec.\n"
+            "Only \"Keep only languages\" can leave one out. A file is skipped rather than left with no audio."));
     col2->addWidget(lossless);
     auto *audioLangRow = new QHBoxLayout;
     audioLangRow->addWidget(new QLabel(QStringLiteral("Keep only languages:")));
@@ -156,6 +177,7 @@ MkvLosslessKeeperPage::MkvLosslessKeeperPage(const ToolContext &context, QWidget
         auto *box = new QCheckBox(qs(c.label));
         box->setChecked(c.checked);
         connect(box, &QCheckBox::checkStateChanged, this, refresh);
+        box->setToolTip(subTip(c.key));
         subBoxes_.emplace_back(std::string(c.key), box);
         (index++ < 2 ? scol1 : scol2)->addWidget(box);
     }
@@ -205,6 +227,15 @@ MkvLosslessKeeperPage::MkvLosslessKeeperPage(const ToolContext &context, QWidget
     process_->setEnabled(false);
     clear_ = new QPushButton(QStringLiteral("Clear List"));
     connect(clear_, &QPushButton::clicked, this, [this] { clearAll(); });
+    add_->setToolTip(QStringLiteral("Choose .mkv files to add. Files and folders can also be dragged onto the list."));
+    analyze_->setToolTip(QStringLiteral("Read every file's tracks (mkvmerge -J) and show what the filters below would do to each.\n"
+            "Nothing is written."));
+    process_->setToolTip(QStringLiteral("For every analyzed file with something to change: write a copy beside it as \"Name (1).mkv\"\n"
+            "without the removed tracks, then read the copy back and check it against the plan.\n"
+            "The source file is never changed or deleted."));
+    clear_->setToolTip(QStringLiteral("Empty the list and the log. Nothing on disk is changed."));
+    tree_->setToolTip(QStringLiteral("Each file and its tracks. Action shows what will happen: keep or REMOVE per track,\n"
+            "or why the whole file is skipped. It updates as the filters change."));
     for (QPushButton *b : {add_, analyze_, process_, clear_}) buttons->addWidget(b);
     buttons->addStretch(1);
     layout->addLayout(buttons);

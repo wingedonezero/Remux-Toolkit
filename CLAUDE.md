@@ -82,6 +82,11 @@ python/             the Python app, frozen
 - **Errors are values** (`Result<T>`, `base/error.h`); every warning and
   error carries a message number (`base/msg.h`).
 
+- **Every option says what it does on hover.** Each checkbox, box, list
+  (and each entry of a list of modes), button and table of a page has a
+  tooltip in plain words: what it does, what its values mean, and what it
+  changes on disk. A page is not done without them.
+
 ## Adding a tool
 
 1. Its code in `src/tools/<id>/`, as a module in `mk/modules.mk`.

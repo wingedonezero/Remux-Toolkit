@@ -173,11 +173,21 @@ class CrcAppendTab : public QWidget {
         rename = new QCheckBox(QStringLiteral("Rename files on disk"));
         rename->setChecked(true);
         rename->setStyleSheet(QStringLiteral("color: #aabbcc;"));
+        rename->setToolTip(QStringLiteral("Checked: each file is renamed on disk to carry its CRC32, e.g.\n"
+            "\"File.mkv\" becomes \"File (ABCD1234).mkv\".\n"
+            "Unchecked: the CRC32 and the new name are only shown in the table; no file is touched.\n"
+            "A CRC already in a name is always replaced, never added to."));
         opts->addWidget(rename);
         opts->addStretch();
         auto *clear = button(QStringLiteral("Clear"), "secondary");
+        clear->setToolTip(QStringLiteral("Empties the list (and stops a run in progress). Files already renamed stay renamed."));
         connect(clear, &QPushButton::clicked, this, [this] { clearAll(); });
         run_ = button(kRunText, "primary");
+        run_->setToolTip(QStringLiteral("Reads every pending file, works out its CRC32 and (if \"Rename files on disk\" is checked) renames it.\n"
+            "Files already marked Done or Error are skipped. Click again while it runs to cancel."));
+        drop->setToolTip(QStringLiteral("Drop files here, or click to choose them. Folders are not taken on this tab."));
+        table_->setToolTip(QStringLiteral("Original Name: the file as added.  New Name: its name with the CRC32 (or the error, if it failed).\n"
+            "CRC32: the checksum of the file's contents.  Status: Pending, Hashing n%, Done or Error."));
         connect(run_, &QPushButton::clicked, this, [this] { run(); });
         opts->addWidget(clear);
         opts->addWidget(run_);
@@ -336,8 +346,13 @@ class Md5ManifestTab : public QWidget {
         auto *buttons = new QHBoxLayout;
         buttons->addStretch();
         auto *clear = button(QStringLiteral("Clear"), "secondary");
+        clear->setToolTip(QStringLiteral("Forgets the chosen folder and empties the log. Nothing on disk is changed."));
         connect(clear, &QPushButton::clicked, this, [this] { clearAll(); });
         run_ = button(kRunText, "primary");
+        run_->setToolTip(QStringLiteral("Hashes every file in the folder and its sub-folders (existing .md5 files are left out)\n"
+            "and writes \"<folder name>.md5\" inside the folder, one \"<md5> *<path>\" line per file.\n"
+            "The manifest is written only when every file was read; cancelling writes nothing."));
+        drop->setToolTip(QStringLiteral("Drop one folder here, or click to choose it. Files are not taken on this tab."));
         connect(run_, &QPushButton::clicked, this, [this] { run(); });
         buttons->addWidget(clear);
         buttons->addWidget(run_);
@@ -475,8 +490,21 @@ class VerifyTab : public QWidget {
         auto *buttons = new QHBoxLayout;
         buttons->addStretch();
         auto *clear = button(QStringLiteral("Clear"), "secondary");
+        clear->setToolTip(QStringLiteral("Empties the list and the counts (and stops a run in progress)."));
         connect(clear, &QPushButton::clicked, this, [this] { clearAll(); });
         run_ = button(kRunText, "primary");
+        run_->setToolTip(QStringLiteral("Re-reads every file and compares: a CRC file against the CRC32 in its name,\n"
+            "each line of a manifest against the file it names. Nothing is changed on disk.\n"
+            "Click again while it runs to cancel."));
+        drop->setToolTip(QStringLiteral("Drop files with a CRC in their name, .md5 manifests, or folders (searched for both), or click to choose files.\n"
+            "A manifest's paths are taken from the folder the manifest is in."));
+        table_->setToolTip(QStringLiteral("Type: CRC (a file checked against its own name) or MD5 (a manifest).\n"
+            "Detail: expected and actual checksum; for a manifest, the last file checked.\n"
+            "Result: Pass, Fail, or \"No CRC\" for a file whose name carries none."));
+        total_->setToolTip(QStringLiteral("Rows in the list: one per file with a CRC in its name, one per .md5 manifest."));
+        pass_->setToolTip(QStringLiteral("Checks that passed in this run: a file whose CRC32 matches its name, or a manifest line whose file matches its MD5."));
+        fail_->setToolTip(QStringLiteral("Checks that failed: a wrong checksum, a file a manifest names that is missing,\n"
+            "a file with no CRC in its name, or a manifest that could not be read."));
         connect(run_, &QPushButton::clicked, this, [this] { run(); });
         buttons->addWidget(clear);
         buttons->addWidget(run_);

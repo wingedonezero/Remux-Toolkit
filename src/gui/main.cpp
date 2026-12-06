@@ -12,6 +12,8 @@
 // drop-down list set to that entry, the button of that text clicked.
 // --wait <ms>: how long --smoke-test waits before the screenshots and the
 // close (for what a click started).
+// --check-tooltips: with --smoke-test, every control of the open pages that
+// says nothing on hover is printed, and the program ends with 1 if there is one.
 // --smoke-test: the window is made and shown, then closed as its close
 // button would close it (the tests' check that it starts, and that a tool's
 // tab opens and closes).
@@ -80,6 +82,8 @@ int main(int argc, char **argv) {
     bool smokeTest = false;
     QString screenshots;
     QStringList clicks;
+    bool checkTooltips = false;
+    int untipped = 0;
     int wait = -1;
     std::vector<const rtk::ToolInfo *> open;
     for (int i = 1; i < argc; i++) {
@@ -92,6 +96,8 @@ int main(int argc, char **argv) {
             i++;
         } else if (arg == "--wait" && i + 1 < argc) {
             wait = QString::fromLocal8Bit(argv[++i]).toInt();
+        } else if (arg == "--check-tooltips") {
+            checkTooltips = true;
         } else if (arg == "--screenshot" && i + 1 < argc) {
             screenshots = QString::fromLocal8Bit(argv[++i]);
         } else if (tool) {
@@ -122,10 +128,15 @@ int main(int argc, char **argv) {
         if (smokeTest)
             QTimer::singleShot(wait >= 0 ? wait : screenshots.isEmpty() ? 0 : 300, &window, [&] {
                 if (!screenshots.isEmpty()) window.saveScreenshots(screenshots);
+                if (checkTooltips)
+                    for (const QString &line : window.controlsWithoutTooltip()) {
+                        std::printf("%s\n", line.toUtf8().constData());
+                        untipped++;
+                    }
                 window.close();
             });
         result = QApplication::exec();
     } // the window and every open tool end here
     rtk::log_app("remux-toolkit ended ({})", result);
-    return result;
+    return untipped > 0 ? 1 : result;
 }
