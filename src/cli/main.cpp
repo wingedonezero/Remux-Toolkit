@@ -80,6 +80,11 @@
 //                                        JSON on standard input, a list: each item through that function
 //                                        (rename renames the [from, to] pairs it is given)
 //
+//   rtk segment_replacer check --chapter <n> [--use-first <n>] [--use-last <n>] <main file> <replacement file>
+//                                        everything that is checked before: the frames, the joins, the cuts
+//   rtk segment_replacer run [the same] [--suffix <text>] [--no-decode-check] <main file> <replacement file>
+//                                        the checks, then the new file made and checked against its sources
+//
 // Every tool command answers in JSON.
 
 #include <cstdio>
@@ -105,6 +110,7 @@
 #include "tools/media_comparator/media_comparator.h"
 #include "tools/mkv_lossless_keeper/mkv_lossless_keeper.h"
 #include "tools/mkv_splitter/mkv_splitter.h"
+#include "tools/segment_replacer/segment_replacer.h"
 #include "tools/tmm_cleaner/tmm_cleaner.h"
 #include "tools/video_renamer/features.h"
 #include "tools/video_renamer/scenes.h"
@@ -121,6 +127,7 @@ int usage() {
                "       rtk mkv_lossless_keeper classify|langs|expand|analyze|plan|process ...\n"
                "       rtk media_comparator streams|hash|compare|silence|align ...\n"
                "       rtk video_renamer files|match|chunk-times|compare-chromaprint|new-names|rename ...\n"
+               "       rtk segment_replacer check|run --chapter <n> [--use-first <n>] [--use-last <n>] <main> <replacement>\n"
                "       rtk mkv_splitter info|analyze|cases|timestamps|lists|targets|minutes|commands|shlex|notes|run|batch ...\n",
                stderr);
     return 2;
@@ -789,6 +796,63 @@ int cmd_video_renamer(const Args &args) {
     return usage();
 }
 
+int cmd_segment_replacer(const Args &args) {
+    namespace seg = rtk::segment_replacer;
+    if (args.empty()) return usage();
+    const std::string_view what = args[0];
+    seg::Request request;
+    request.temp_folder = rtk::app_folders().tool_temp("segment_replacer");
+    std::vector<std::string> rest;
+    for (std::size_t i = 1; i < args.size(); i++) {
+        const bool more = i + 1 < args.size();
+        if (args[i] == "--chapter" && more)
+            request.main_chapter = std::atoi(std::string(args[++i]).c_str());
+        else if (args[i] == "--use-first" && more)
+            request.replacement_first = std::atoi(std::string(args[++i]).c_str());
+        else if (args[i] == "--use-last" && more)
+            request.replacement_last = std::atoi(std::string(args[++i]).c_str());
+        else if (args[i] == "--suffix" && more)
+            request.suffix = args[++i];
+        else if (args[i] == "--no-decode-check")
+            request.decode_check = false;
+        else
+            rest.emplace_back(args[i]);
+    }
+    if ((what != "check" && what != "run") || rest.size() != 2) return usage();
+    request.main_file = rest[0];
+    request.replacement_file = rest[1];
+    const auto findings = [](const std::vector<seg::Finding> &list) {
+        json out = json::array();
+        for (const auto &f : list)
+            out.push_back({{"name", f.name},
+                           {"verdict", f.verdict == seg::Verdict::Pass ? "pass" : f.verdict == seg::Verdict::Note ? "note" : "fail"},
+                           {"text", f.text}});
+        return out;
+    };
+    const auto report = seg::check(request);
+    if (!report) {
+        print({{"error", report.error().text}});
+        return 0;
+    }
+    json stretches = json::array();
+    for (const auto &s : report->differing) stretches.push_back({s.first, s.last, s.mean_db});
+    json out = {{"ready", report->ready},
+                {"main", {report->main_first, report->main_end}},
+                {"replacement", {report->replacement_first, report->replacement_end}},
+                {"frames_alike", report->frames_alike},
+                {"differing", stretches},
+                {"findings", findings(report->findings)}};
+    if (what == "run" && report->ready) {
+        const auto outcome = seg::replace(request, *report);
+        if (!outcome)
+            out["run_error"] = outcome.error().text;
+        else
+            out["run"] = {{"ok", outcome->ok}, {"output", outcome->output}, {"findings", findings(outcome->findings)}};
+    }
+    print(out);
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -798,6 +862,7 @@ int main(int argc, char **argv) {
         if (args[0] == "crc_tool") return cmd_crc_tool(Args(args.begin() + 1, args.end()));
         if (args[0] == "tmm_cleaner") return cmd_tmm_cleaner(Args(args.begin() + 1, args.end()));
         if (args[0] == "media_comparator") return cmd_media_comparator(Args(args.begin() + 1, args.end()));
+        if (args[0] == "segment_replacer") return cmd_segment_replacer(Args(args.begin() + 1, args.end()));
         if (args[0] == "video_renamer") return cmd_video_renamer(Args(args.begin() + 1, args.end()));
         if (args[0] == "mkv_splitter") return cmd_mkv_splitter(Args(args.begin() + 1, args.end()));
         if (args[0] == "mkv_lossless_keeper") return cmd_mkv_lossless_keeper(Args(args.begin() + 1, args.end()));

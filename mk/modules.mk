@@ -39,12 +39,14 @@ $(eval $(call our_module,mkv_lossless_keeper,$(JSON_INC),,tools/mkv_lossless_kee
 $(eval $(call our_module,mkv_splitter,$(JSON_INC),,tools/mkv_splitter))
 $(eval $(call our_module,media_comparator,$(JSON_INC),,tools/media_comparator))
 $(eval $(call our_module,video_renamer,$(JSON_INC),,tools/video_renamer))
-TOOL_LIBS := $(crc_tool_LIB) $(tmm_cleaner_LIB) $(mkv_lossless_keeper_LIB) $(mkv_splitter_LIB) $(media_comparator_LIB) $(video_renamer_LIB)
+# (libs/discparse: Disc-Remuxer's frame cutter; this tool is the only one that includes its header)
+$(eval $(call our_module,segment_replacer,$(JSON_INC) $(DISCPARSE_INC),,tools/segment_replacer))
+TOOL_LIBS := $(crc_tool_LIB) $(tmm_cleaner_LIB) $(mkv_lossless_keeper_LIB) $(mkv_splitter_LIB) $(media_comparator_LIB) $(video_renamer_LIB) $(segment_replacer_LIB)
 
 # ---- cli: the rtk program ----
 $(eval $(call our_module,cli,$(JSON_INC),))
 
-OUR_LIBS := $(TOOL_LIBS) $(app_LIB) $(media_LIB) $(base_LIB)
+OUR_LIBS := $(TOOL_LIBS) $(app_LIB) $(media_LIB) $(base_LIB) $(DISCPARSE_LIB)
 
 # -rdynamic keeps our function names in the program, so the crash handler's
 # call stack (src/base/crash.cpp) names them even in a stripped release build.

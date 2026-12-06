@@ -87,6 +87,7 @@ include mk/zlib.mk
 include mk/expat.mk
 include mk/ffmpeg.mk
 include mk/chromaprint.mk
+include mk/discparse.mk
 include mk/torch.mk
 include mk/modules.mk
 include mk/gpu.mk
