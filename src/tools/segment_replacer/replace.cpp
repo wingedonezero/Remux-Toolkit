@@ -181,7 +181,8 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
     std::error_code exists_error;
     if (std::filesystem::exists(std::filesystem::symlink_status(destination, exists_error)))
         return stop(std::format("{} is already there; it is not written over.", py::basename(destination)));
-    const std::string output = py::join(request.temp_folder, "new_file.mkv");
+    // (under the name it will have: what is in the temp folder says what it is)
+    const std::string output = py::join(request.temp_folder, py::basename(destination));
     std::remove(output.c_str());
     if (auto made = make_folder(request.temp_folder); !made) return std::unexpected(made.error());
     const std::string joined = py::join(request.temp_folder, "joined.h264"),
