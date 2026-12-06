@@ -180,8 +180,9 @@ SegmentReplacerPage::SegmentReplacerPage(const ToolContext &context, QWidget *pa
     replace_->setToolTip(QStringLiteral(
         "Makes the new file from the last check (only when nothing in it failed), then checks the new file against\n"
         "the two sources. If any check fails, the new file is removed. Every track is first taken out of the main\n"
-        "file into the app's temp folder (temp/segment_replacer) and the new file is built from those files alone.\n"
-        "Needs free space for the main file twice over: the work files, removed when done, and the new file."));
+        "file into the app's temp folder (temp/segment_replacer); the new file is built there from those files\n"
+        "alone, checked there, and only then moved beside the main file. Needs free space in the app's folder for\n"
+        "the main file twice over (the work files and the new file); the work files are removed when done."));
     replace_->setEnabled(false);
     connect(replace_, &QPushButton::clicked, this, [this] { startReplace(); });
     stop_ = new QPushButton(QStringLiteral("Stop"));

@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <thread>
@@ -15,6 +16,7 @@
 #include <parse/split.h>
 
 #include "base/folders.h"
+#include "base/log.h"
 #include "base/md5.h"
 #include "base/process.h"
 #include "base/pyos.h"
@@ -171,10 +173,16 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
 
     Outcome outcome;
     const std::string stem = py::splitext(py::basename(m.path)).first;
-    const std::string output = py::join(py::dirname(m.path), stem + request.suffix + ".mkv");
-    if (request.suffix.empty() || output == m.path) return stop("The new file needs a name of its own: give a suffix.");
-    if (py::getsize(output) || py::islink(output))
-        return stop(std::format("{} is already there; it is not written over.", py::basename(output)));
+    // The new file is written and checked in the tool's temp folder, and only
+    // a file that passed everything is moved to its place beside the main file.
+    const std::string destination = py::join(py::dirname(m.path), stem + request.suffix + ".mkv");
+    if (request.suffix.empty() || destination == m.path)
+        return stop("The new file needs a name of its own: give a suffix.");
+    std::error_code exists_error;
+    if (std::filesystem::exists(std::filesystem::symlink_status(destination, exists_error)))
+        return stop(std::format("{} is already there; it is not written over.", py::basename(destination)));
+    const std::string output = py::join(request.temp_folder, "new_file.mkv");
+    std::remove(output.c_str());
     if (auto made = make_folder(request.temp_folder); !made) return std::unexpected(made.error());
     const std::string joined = py::join(request.temp_folder, "joined.h264"),
                       times = py::join(request.temp_folder, "times.txt");
@@ -349,7 +357,18 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
         if (!a.description.empty()) mux.insert(mux.end(), {"--attachment-description", a.description});
         mux.insert(mux.end(), {"--attach-file", attached[i]});
     }
-    const Captured muxed = run_capture(mux, cancel);
+    // mkvmerge is given its options as a file (a JSON list, one entry an
+    // argument), as Video-Sync-GUI gives them: no limit on their length, and
+    // what was asked of it is on record in the log.
+    const std::string options_file = work("mux_options.json");
+    {
+        const std::string text = json(std::vector<std::string>(mux.begin() + 1, mux.end())).dump(2);
+        std::unique_ptr<std::FILE, Closer> out(std::fopen(options_file.c_str(), "wb"));
+        if (!out || std::fwrite(text.data(), 1, text.size(), out.get()) != text.size())
+            return tidy(), stop(std::format("cannot write {}", options_file));
+        log_app("Segment Replacer: mkvmerge @{} with these options:\n{}", options_file, text);
+    }
+    const Captured muxed = run_capture({"mkvmerge", "@" + options_file}, cancel);
     tidy();
     const auto reject = [&](std::string name, std::string text) {
         std::remove(output.c_str());
@@ -572,7 +591,35 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
              std::format("All {} frames decode to the very pictures their sources decode to.", total)});
     }
 
-    outcome.output = output;
+    // ---- passed everything: to its place beside the main file ----
+    say("Moving the new file to its place", 97);
+    {
+        namespace fs = std::filesystem;
+        std::error_code problem;
+        const auto size = fs::file_size(output, problem);
+        if (fs::exists(fs::symlink_status(destination, problem)))
+            return reject("Moving",
+                          std::format("{} appeared meanwhile; it is not written over.", py::basename(destination)));
+        fs::rename(output, destination, problem);
+        if (problem) {
+            // another disk: copied, the copy's size checked, then the work file removed
+            problem.clear();
+            fs::copy_file(output, destination, fs::copy_options::none, problem);
+            std::error_code size_problem;
+            if (problem || fs::file_size(destination, size_problem) != size || size_problem) {
+                std::error_code ignored;
+                fs::remove(destination, ignored);
+                return reject("Moving",
+                              std::format("The new file could not be put in {}: {}.", py::dirname(destination),
+                                          problem ? problem.message() : "the copy is not whole"));
+            }
+            fs::remove(output, problem);
+        }
+        outcome.findings.push_back({"Moved", Verdict::Pass,
+                                    std::format("Made and checked in the app's temp folder, then put in place as {}.",
+                                                py::basename(destination))});
+    }
+    outcome.output = destination;
     outcome.ok = true;
     say("Done", 100);
     return outcome;

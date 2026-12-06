@@ -89,7 +89,13 @@ maintainer (2026-12-06):
   frame's time from the main file, and a sound track that starts late there
   the same delay (`--sync`, from its first packet's time). mkvpropedit then
   sets the video track's frame duration to the main file's own figure
-  (mkvmerge rounds it otherwise).
+  (mkvmerge rounds it otherwise). mkvmerge gets its options as a file
+  (`temp/segment_replacer/mux_options.json`, as Video-Sync-GUI gives them),
+  and they are written to the log.
+- **Made and checked in the temp folder, then moved** (maintainer,
+  2026-12-06): the new file is written in `temp/segment_replacer/`, checked
+  there, and only a file that passed everything is moved beside the main
+  file (a rename; on another disk a copy whose size is checked).
 - **Checked after** against both sources: frame count and every frame's
   time; every frame's stored picture data (MD5) against the source frame it
   should be; every track's description, property by property, against the
