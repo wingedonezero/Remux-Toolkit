@@ -273,6 +273,14 @@ bool is_black(const std::uint8_t *a) {
     return mean < 24.0 && squares / static_cast<double>(kSmallPixels) - mean * mean < 9.0;
 }
 
+// Black but for a little of it: text over black (credits), as against a
+// picture. Most of the frame is as dark as a black frame.
+bool is_mostly_black(const std::uint8_t *a) {
+    std::size_t dark = 0;
+    for (std::size_t i = 0; i < kSmallPixels; i++) dark += a[i] < 32;
+    return dark * 10 >= kSmallPixels * 8;
+}
+
 // Which frame of the replacement is frame k of the piece most like, looking
 // `reach` frames either way? 0: its own partner. Nothing: it cannot be told
 // (the picture does not move there, so its neighbours look the same).
@@ -567,6 +575,49 @@ Result<Report> check(const Request &request, const Progress &progress, const std
                                                  start ? "first" : "last")
                                    : "; the picture is still there, so the frames around it cannot confirm it (the "
                                      "whole piece does, above)"));
+    }
+
+    // Black frames, over the whole piece, place by place: a run of black
+    // before a picture must be as long in both. Black in one and a picture in
+    // the other is a failure either way round. The one thing let through, as
+    // a note: black in the replacement where the main file is black but for
+    // a little (credits over black, which is what the replacement is for).
+    {
+        int main_black = 0, mismatched = 0, first_bad = -1, over_black = 0, first_over = -1;
+        bool bad_is_main_black = false;
+        for (int k = 0; k < piece; k++) {
+            const bool mb = is_black(mf.at(S + k)), rb = is_black(rf.at(R0 + k));
+            main_black += mb;
+            if (mb == rb) continue;
+            if (rb && is_mostly_black(mf.at(S + k))) {
+                if (first_over < 0) first_over = k;
+                over_black++;
+                continue;
+            }
+            if (first_bad < 0) {
+                first_bad = k;
+                bad_is_main_black = mb;
+            }
+            mismatched++;
+        }
+        if (mismatched > 0)
+            find("Black frames", Verdict::Fail,
+                 std::format("{} frame(s) are black in one file and a picture in the other, the first at frame {} of "
+                             "the piece ({}), black in the {}: the black runs are not the same length in both.",
+                             mismatched, first_bad, frame_time(m, S + first_bad),
+                             bad_is_main_black ? "main file" : "replacement"));
+        else if (over_black > 0)
+            find("Black frames", Verdict::Note,
+                 std::format("The main file's {} black frame(s) are black at the same places in the replacement. {} "
+                             "frame(s) are black in the replacement where the main file is black with a little over it "
+                             "(credits over black), the first at frame {} of the piece ({}).",
+                             main_black, over_black, first_over, frame_time(m, S + first_over)));
+        else
+            find("Black frames", Verdict::Pass,
+                 main_black
+                     ? std::format("The piece's {} black frame(s) are black at the very same places in both files.",
+                                   main_black)
+                     : std::string("Neither file has a black frame in the piece."));
     }
 
     // what lies just outside the replacement's stretch, for the record

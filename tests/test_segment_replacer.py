@@ -29,6 +29,7 @@ PICTURE = f"testsrc2=size={SIZE}:rate={RATE},scroll=horizontal=0.02:vertical=0.0
 X264 = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-x264-params", "keyint=24:min-keyint=24:scenecut=0:open-gop=0"]
 # the episode: 240 frames, chapters at frames 0, 96 and 168; chapter 2 is the 72 frames to replace
 FIRST, END, TOTAL = 96, 168, 240
+BLACK = 4  # the chapter opens on this many black frames, then the picture
 
 
 def sh(*args: str) -> str:
@@ -43,13 +44,15 @@ def with_chapters(video: Path, out: Path, marks: list[str]) -> None:
     sh(MKVMERGE, "-o", out, "--chapters", chapters, video)
 
 
-def scene(folder: Path, name: str, first: int, frames: int, marks: list[str], black: int = 24) -> Path:
-    """The clean scene: `frames` frames of the picture from frame `first`, then black; chapters at `marks`."""
+def scene(folder: Path, name: str, first: int, frames: int, marks: list[str], black: int = 24, lead: int = 0) -> Path:
+    """The clean scene: `frames` frames of the picture from frame `first` (its first `lead` frames blacked out), then
+    black; chapters at `marks`."""
     raw = folder / f"{name}.raw.mkv"
+    blank = f",drawbox=enable='lt(n,{lead})':color=black:t=fill" if lead else ""
     sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", PICTURE,
        "-f", "lavfi", "-i", f"color=black:size={SIZE}:rate={RATE}:d={black / RATE}",
        "-filter_complex",
-       f"[0:v]trim=start_frame={first}:end_frame={first + frames},setpts=PTS-STARTPTS[a];[a][1:v]concat=n=2:v=1[v]",
+       f"[0:v]trim=start_frame={first}:end_frame={first + frames},setpts=PTS-STARTPTS{blank}[a];[a][1:v]concat=n=2:v=1[v]",
        "-map", "[v]", *X264, raw)  # fmt: skip
     out = folder / f"{name}.mkv"
     with_chapters(raw, out, marks)
@@ -63,18 +66,22 @@ def files(tmp_path_factory) -> dict[str, Path]:
     # the picture, with "credits" (a white box) over part of chapter 2, and a sound track
     sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-t", str(TOTAL / RATE), "-i", PICTURE,
        "-f", "lavfi", "-i", f"sine=frequency=440:duration={TOTAL / RATE}",
-       "-vf", "drawbox=enable='between(n,108,155)':x=110:y=70:w=100:h=30:color=white:t=fill",
+       "-vf", "drawbox=enable='between(n,108,155)':x=110:y=70:w=100:h=30:color=white:t=fill,"
+              f"drawbox=enable='between(n,{FIRST},{FIRST + BLACK - 1})':color=black:t=fill",
        *X264, "-c:a", "flac", raw)  # fmt: skip
     episode = folder / "episode.mkv"
     with_chapters(raw, episode, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
     return {
         "folder": folder,
         "episode": episode,
-        "clean": scene(folder, "clean", FIRST, END - FIRST, ["00:00:00.000", "00:00:03.000"]),
+        "clean": scene(folder, "clean", FIRST, END - FIRST, ["00:00:00.000", "00:00:03.000"], lead=BLACK),
+        # the picture is in step, but one black frame fewer / more at the start
+        "black3": scene(folder, "black3", FIRST, END - FIRST, ["00:00:00.000", "00:00:03.000"], lead=BLACK - 1),
+        "black5": scene(folder, "black5", FIRST, END - FIRST, ["00:00:00.000", "00:00:03.000"], lead=BLACK + 1),
         # one frame late: every frame is its neighbour's picture
-        "late": scene(folder, "late", FIRST + 1, END - FIRST, ["00:00:00.000", "00:00:03.000"]),
+        "late": scene(folder, "late", FIRST + 1, END - FIRST, ["00:00:00.000", "00:00:03.000"], lead=BLACK),
         # twelve frames short
-        "short": scene(folder, "short", FIRST, END - FIRST - 12, ["00:00:00.000", "00:00:02.500"]),
+        "short": scene(folder, "short", FIRST, END - FIRST - 12, ["00:00:00.000", "00:00:02.500"], lead=BLACK),
     }
 
 
@@ -98,7 +105,7 @@ def test_check_passes_a_scene_that_fits(files, home):
     found = verdicts(answer)
     assert answer["ready"], answer["findings"]
     assert "fail" not in found.values()
-    for name in ("Frame count", "Cut points", "Frame for frame", "Start of the piece", "End of the piece"):
+    for name in ("Frame count", "Cut points", "Frame for frame", "Black frames", "Start of the piece", "End of the piece"):
         assert found[name] == "pass", name
     assert f"frames {FIRST} to {END - 1}" in answer["findings"][0]["text"]
     assert found["Left out"] == "note"  # the black second after the scene
@@ -110,6 +117,15 @@ def test_check_refuses_a_scene_one_frame_off(files, home):
     found = verdicts(answer)
     assert not answer["ready"]
     assert "fail" in (found["Frame for frame"], found["Start of the piece"], found["End of the piece"])
+
+
+def test_check_refuses_a_black_run_of_another_length(files, home):
+    """Four black frames, then the picture: three or five in the replacement is not the same piece."""
+    for name in ("black3", "black5"):
+        answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files[name], home=home)
+        found = verdicts(answer)
+        assert not answer["ready"], name
+        assert found["Black frames"] == "fail", name
 
 
 def test_check_refuses_a_scene_of_another_length(files, home):

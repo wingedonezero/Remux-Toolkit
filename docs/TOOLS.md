@@ -70,8 +70,11 @@ maintainer (2026-12-06):
   across a cut; every frame of the piece, counted from its first frame, most
   like the frame at the same place in the replacement (±3 frames tried); the
   first and the last second each fitting best unmoved (±12 frames tried);
-  black frames of the replacement that would come in; what of the
-  replacement is left out. One failure and nothing is made.
+  black frames place by place over the whole piece (black in one file and
+  a picture in the other fails either way round, so a run of black before a
+  picture must be as long in both; only black where the main file is black
+  with a little over it, credits over black, is let through as a note); what
+  of the replacement is left out. One failure and nothing is made.
 - **Our own cut** (`replace.cpp`): the video comes out of each file as an
   H.264 stream (our ffmpeg, copied, not re-encoded), is cut into frames by
   Disc-Remuxer's cutter (`libs/discparse`), and the frames are joined:
