@@ -44,22 +44,22 @@ std::string join(std::string_view a, std::string_view b) {
 }
 
 bool isdir(const std::string &path) {
-    struct stat st {};
+    struct stat st{};
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
 bool isfile(const std::string &path) {
-    struct stat st {};
+    struct stat st{};
     return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
 
 bool islink(const std::string &path) {
-    struct stat st {};
+    struct stat st{};
     return lstat(path.c_str(), &st) == 0 && S_ISLNK(st.st_mode);
 }
 
 std::optional<std::uint64_t> getsize(const std::string &path) {
-    struct stat st {};
+    struct stat st{};
     if (stat(path.c_str(), &st) != 0) return std::nullopt;
     return static_cast<std::uint64_t>(st.st_size);
 }

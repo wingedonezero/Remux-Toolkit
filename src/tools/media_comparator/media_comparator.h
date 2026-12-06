@@ -77,10 +77,10 @@ Result<std::string> hash_decoded_with_filters(const std::string &path, std::int6
 
 struct AlignParams {
     std::string file1, file2;
-    int idx1 = 0, idx2 = 0;    // the audio stream of each file the silence is measured on
-    bool auto_detect = true;   // work the offset out from the leading silence
-    bool trim_file1 = true;    // the file the offset is trimmed from (auto-detect may choose the other)
-    int offset_ms = 0;         // the offset when not detected
+    int idx1 = 0, idx2 = 0;  // the audio stream of each file the silence is measured on
+    bool auto_detect = true; // work the offset out from the leading silence
+    bool trim_file1 = true;  // the file the offset is trimmed from (auto-detect may choose the other)
+    int offset_ms = 0;       // the offset when not detected
     std::optional<int> sample_rate = 48000;
     std::optional<int> channels;
     int window_ms = 3000;

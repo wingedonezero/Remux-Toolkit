@@ -61,8 +61,8 @@ Result<void> read_file(const std::string &path, const Percent &progress, const s
 
 Result<std::string> compute_crc32(const std::string &path, const Percent &progress, const std::atomic<bool> *cancel) {
     uLong crc = 0;
-    auto read = read_file(path, progress, cancel,
-                          [&](const unsigned char *p, std::size_t n) { crc = crc32_z(crc, p, n); });
+    auto read =
+        read_file(path, progress, cancel, [&](const unsigned char *p, std::size_t n) { crc = crc32_z(crc, p, n); });
     if (!read) return std::unexpected(read.error());
     return std::format("{:08X}", static_cast<std::uint32_t>(crc));
 }
@@ -146,9 +146,12 @@ void run_append(const std::vector<AppendRow> &rows, bool rename, const AppendEve
                 const std::atomic<bool> *cancel) {
     for (const AppendRow &row : rows) {
         if (cancel && cancel->load()) break;
-        auto crc = compute_crc32(row.path, [&](int percent) {
-            if (events.progress) events.progress(row.row, percent);
-        }, cancel);
+        auto crc = compute_crc32(
+            row.path,
+            [&](int percent) {
+                if (events.progress) events.progress(row.row, percent);
+            },
+            cancel);
         if (!crc) {
             if (crc.error().code == Msg::Cancelled) break;
             if (events.error) events.error(row.row, crc.error().text);
@@ -161,8 +164,8 @@ void run_append(const std::vector<AppendRow> &rows, bool rename, const AppendEve
             if (std::rename(row.path.c_str(), new_path.c_str()) != 0) {
                 // str(OSError) of os.rename names both paths
                 if (events.error)
-                    events.error(row.row, std::format("{} -> {}", py::oserror_text(errno, row.path),
-                                                      py::repr_str(new_path)));
+                    events.error(row.row,
+                                 std::format("{} -> {}", py::oserror_text(errno, row.path), py::repr_str(new_path)));
                 continue;
             }
         }
@@ -223,9 +226,12 @@ Result<ManifestResult> run_manifest(const std::string &folder, const ManifestEve
         if (cancel && cancel->load()) return fail(Msg::Cancelled, "cancelled");
         const std::string path = py::join(folder, files[i]);
         if (events.progress) events.progress(i, 0, files[i]);
-        auto hash = compute_md5(path, [&](int percent) {
-            if (events.progress) events.progress(i, percent, files[i]);
-        }, cancel);
+        auto hash = compute_md5(
+            path,
+            [&](int percent) {
+                if (events.progress) events.progress(i, percent, files[i]);
+            },
+            cancel);
         if (!hash) return std::unexpected(hash.error());
         text += *hash + " *" + files[i] + "\n";
         const auto size = py::getsize(path);
@@ -361,7 +367,8 @@ VerifyCounts run_verify(const std::vector<VerifyTask> &tasks, const VerifyEvents
                 }
                 // "…" is U+2026
                 report(t, path, *actual == want,
-                       std::format("Expected {}\xE2\x80\xA6 | Got {}\xE2\x80\xA6", want.substr(0, 8), actual->substr(0, 8)));
+                       std::format("Expected {}\xE2\x80\xA6 | Got {}\xE2\x80\xA6", want.substr(0, 8),
+                                   actual->substr(0, 8)));
                 count(*actual == want);
             }
             if (events.progress) events.progress(++done, total);

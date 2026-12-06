@@ -2,10 +2,10 @@
 
 #include <utility>
 
-#include <QAction>
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
+#include <QAction>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -104,8 +104,9 @@ QStringList MainWindow::controlsWithoutTooltip() const {
             // the parts a control is built of are not controls of their own
             if (qobject_cast<QAbstractSpinBox *>(parent) || qobject_cast<QComboBox *>(parent) ||
                 qobject_cast<QAbstractItemView *>(parent) || qobject_cast<QTabBar *>(parent) ||
-                widget->objectName().startsWith(QLatin1String("qt_")) || widget->inherits("QComboBoxPrivateContainer") ||
-                widget->inherits("QComboBoxListView") || (parent && parent->inherits("QComboBoxPrivateContainer")))
+                widget->objectName().startsWith(QLatin1String("qt_")) ||
+                widget->inherits("QComboBoxPrivateContainer") || widget->inherits("QComboBoxListView") ||
+                (parent && parent->inherits("QComboBoxPrivateContainer")))
                 continue;
             QString text;
             if (const auto *button = qobject_cast<QAbstractButton *>(widget))
@@ -115,7 +116,8 @@ QStringList MainWindow::controlsWithoutTooltip() const {
             else if (!qobject_cast<QComboBox *>(widget) && !qobject_cast<QAbstractSpinBox *>(widget) &&
                      !(qobject_cast<QAbstractItemView *>(widget)))
                 continue;
-            missing.append(QStringLiteral("%1: %2 '%3'").arg(qs(id), QString::fromLatin1(widget->metaObject()->className()), text));
+            missing.append(QStringLiteral("%1: %2 '%3'")
+                               .arg(qs(id), QString::fromLatin1(widget->metaObject()->className()), text));
         }
     }
     return missing;

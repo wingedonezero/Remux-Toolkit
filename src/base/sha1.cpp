@@ -19,8 +19,10 @@ std::array<std::uint8_t, 20> sha1(std::string_view data) {
     for (std::size_t block = 0; block < message.size(); block += 64) {
         std::array<std::uint32_t, 80> w{};
         for (std::size_t i = 0; i < 16; i++)
-            w[i] = static_cast<std::uint32_t>(message[block + i * 4]) << 24 | static_cast<std::uint32_t>(message[block + i * 4 + 1]) << 16 |
-                   static_cast<std::uint32_t>(message[block + i * 4 + 2]) << 8 | static_cast<std::uint32_t>(message[block + i * 4 + 3]);
+            w[i] = static_cast<std::uint32_t>(message[block + i * 4]) << 24 |
+                   static_cast<std::uint32_t>(message[block + i * 4 + 1]) << 16 |
+                   static_cast<std::uint32_t>(message[block + i * 4 + 2]) << 8 |
+                   static_cast<std::uint32_t>(message[block + i * 4 + 3]);
         for (std::size_t i = 16; i < 80; i++) w[i] = std::rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
         std::uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
         for (std::size_t i = 0; i < 80; i++) {

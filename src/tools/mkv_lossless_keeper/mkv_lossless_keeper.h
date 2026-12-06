@@ -51,10 +51,10 @@ struct Track {
     std::int64_t tid = 0;
     std::string codec;
     std::string codec_id;
-    std::string language;  // "und" when the file names none
+    std::string language; // "und" when the file names none
     std::string lang_ietf;
     std::string name;
-    std::string category;  // "" = never removed by codec
+    std::string category; // "" = never removed by codec
 };
 
 struct FileAnalysis {
@@ -110,7 +110,7 @@ struct FileResult {
 };
 struct ProcessEvents {
     std::function<void(const std::string &line)> log;
-    std::function<void(std::size_t done, std::size_t total)> progress;         // files
+    std::function<void(std::size_t done, std::size_t total)> progress;       // files
     std::function<void(int percent, const std::string &name)> file_progress; // the file mkvmerge is on
 };
 // Every file in turn: planned, muxed, read back. When cancel is set the

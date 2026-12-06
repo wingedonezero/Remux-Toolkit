@@ -92,7 +92,8 @@ int main(int argc, char **argv) {
         if (arg == "--smoke-test") {
             smokeTest = true;
         } else if ((arg == "--click" || arg == "--fill" || arg == "--select") && i + 1 < argc) {
-            clicks.append(QString::fromLocal8Bit(argv[i]).mid(2) + QLatin1Char(' ') + QString::fromLocal8Bit(argv[i + 1]));
+            clicks.append(QString::fromLocal8Bit(argv[i]).mid(2) + QLatin1Char(' ') +
+                          QString::fromLocal8Bit(argv[i + 1]));
             i++;
         } else if (arg == "--wait" && i + 1 < argc) {
             wait = QString::fromLocal8Bit(argv[++i]).toInt();
@@ -123,18 +124,20 @@ int main(int argc, char **argv) {
         window.show();
         for (const rtk::ToolInfo *tool : open)
             if (!window.openTool(*tool)) rtk::log_text(rtk::LogLevel::Warning, "{} has no page yet", tool->id);
-        if (smokeTest && !clicks.isEmpty())
-            QTimer::singleShot(100, &window, [&] { window.clickButtons(clicks); });
+        if (smokeTest && !clicks.isEmpty()) QTimer::singleShot(100, &window, [&] { window.clickButtons(clicks); });
         if (smokeTest)
-            QTimer::singleShot(wait >= 0 ? wait : screenshots.isEmpty() ? 0 : 300, &window, [&] {
-                if (!screenshots.isEmpty()) window.saveScreenshots(screenshots);
-                if (checkTooltips)
-                    for (const QString &line : window.controlsWithoutTooltip()) {
-                        std::printf("%s\n", line.toUtf8().constData());
-                        untipped++;
-                    }
-                window.close();
-            });
+            QTimer::singleShot(wait >= 0               ? wait
+                               : screenshots.isEmpty() ? 0
+                                                       : 300,
+                               &window, [&] {
+                                   if (!screenshots.isEmpty()) window.saveScreenshots(screenshots);
+                                   if (checkTooltips)
+                                       for (const QString &line : window.controlsWithoutTooltip()) {
+                                           std::printf("%s\n", line.toUtf8().constData());
+                                           untipped++;
+                                       }
+                                   window.close();
+                               });
         result = QApplication::exec();
     } // the window and every open tool end here
     rtk::log_app("remux-toolkit ended ({})", result);

@@ -77,14 +77,18 @@ Spectrogram maximum_filter(const Spectrogram &spec, std::ptrdiff_t size) {
     const auto bins = static_cast<std::ptrdiff_t>(spec.bins), frames = static_cast<std::ptrdiff_t>(spec.frames);
     for (std::ptrdiff_t f = 0; f < bins; f++)
         for (std::ptrdiff_t t = 0; t < frames; t++) {
-            float best = t - before < 0 || t + after >= frames ? 0.0f : spec.at(static_cast<std::size_t>(f), static_cast<std::size_t>(t));
+            float best = t - before < 0 || t + after >= frames
+                             ? 0.0f
+                             : spec.at(static_cast<std::size_t>(f), static_cast<std::size_t>(t));
             for (std::ptrdiff_t k = std::max<std::ptrdiff_t>(t - before, 0); k <= std::min(t + after, frames - 1); k++)
                 best = std::max(best, spec.at(static_cast<std::size_t>(f), static_cast<std::size_t>(k)));
             rows.at(static_cast<std::size_t>(f), static_cast<std::size_t>(t)) = best;
         }
     for (std::ptrdiff_t f = 0; f < bins; f++)
         for (std::ptrdiff_t t = 0; t < frames; t++) {
-            float best = f - before < 0 || f + after >= bins ? 0.0f : rows.at(static_cast<std::size_t>(f), static_cast<std::size_t>(t));
+            float best = f - before < 0 || f + after >= bins
+                             ? 0.0f
+                             : rows.at(static_cast<std::size_t>(f), static_cast<std::size_t>(t));
             for (std::ptrdiff_t k = std::max<std::ptrdiff_t>(f - before, 0); k <= std::min(f + after, bins - 1); k++)
                 best = std::max(best, rows.at(static_cast<std::size_t>(k), static_cast<std::size_t>(t)));
             out.at(static_cast<std::size_t>(f), static_cast<std::size_t>(t)) = best;
@@ -112,7 +116,8 @@ std::optional<PeakFingerprint> peak_fingerprint(std::span<const float> audio, Pe
     std::vector<Peak> peaks;
     for (std::size_t f = 0; f < spec.bins; f++)
         for (std::size_t t = 0; t < spec.frames; t++)
-            if (spec.at(f, t) == local_max.at(f, t) && spec.at(f, t) > threshold) peaks.push_back({static_cast<int>(f), static_cast<int>(t)});
+            if (spec.at(f, t) == local_max.at(f, t) && spec.at(f, t) > threshold)
+                peaks.push_back({static_cast<int>(f), static_cast<int>(t)});
     if (peaks.size() < fewest) return std::nullopt;
 
     PeakFingerprint fingerprint;
@@ -223,15 +228,17 @@ std::vector<float> mfcc_features(std::span<const float> audio) {
     // scipy.fftpack.dct(S, axis=-2, type=2, norm='ortho'), its first 13 rows, each averaged over time
     std::vector<float> features(kCoefficients);
     for (std::size_t k = 0; k < kCoefficients; k++) {
-        const double scale = k == 0 ? std::sqrt(1.0 / static_cast<double>(kMels)) : std::sqrt(2.0 / static_cast<double>(kMels));
+        const double scale =
+            k == 0 ? std::sqrt(1.0 / static_cast<double>(kMels)) : std::sqrt(2.0 / static_cast<double>(kMels));
         std::vector<double> basis(kMels);
         for (std::size_t m = 0; m < kMels; m++)
-            basis[m] = scale * std::cos(std::numbers::pi * static_cast<double>(k) * (2.0 * static_cast<double>(m) + 1.0) /
-                                        (2.0 * static_cast<double>(kMels)));
+            basis[m] = scale * std::cos(std::numbers::pi * static_cast<double>(k) *
+                                        (2.0 * static_cast<double>(m) + 1.0) / (2.0 * static_cast<double>(kMels)));
         double total = 0;
         for (std::size_t t = 0; t < power.frames; t++) {
             double coefficient = 0;
-            for (std::size_t m = 0; m < kMels; m++) coefficient += basis[m] * static_cast<double>(db[m * power.frames + t]);
+            for (std::size_t m = 0; m < kMels; m++)
+                coefficient += basis[m] * static_cast<double>(db[m * power.frames + t]);
             total += static_cast<double>(static_cast<float>(coefficient));
         }
         features[k] = static_cast<float>(total / static_cast<double>(power.frames));
@@ -273,7 +280,8 @@ struct Coefficients {
 };
 Coefficients coefficients(int in_size, int out_size) {
     Coefficients c;
-    const double scale = static_cast<double>(in_size) / out_size, filterscale = std::max(scale, 1.0), support = 3.0 * filterscale;
+    const double scale = static_cast<double>(in_size) / out_size, filterscale = std::max(scale, 1.0),
+                 support = 3.0 * filterscale;
     c.taps = static_cast<int>(std::ceil(support)) * 2 + 1;
     c.weights.assign(static_cast<std::size_t>(out_size) * static_cast<std::size_t>(c.taps), 0);
     std::vector<double> k(static_cast<std::size_t>(c.taps));
@@ -293,7 +301,8 @@ Coefficients coefficients(int in_size, int out_size) {
             double w = k[static_cast<std::size_t>(x)];
             if (ww != 0.0) w /= ww;
             c.weights[static_cast<std::size_t>(xx) * static_cast<std::size_t>(c.taps) + static_cast<std::size_t>(x)] =
-                w < 0 ? static_cast<int>(-0.5 + w * (1 << kPrecisionBits)) : static_cast<int>(0.5 + w * (1 << kPrecisionBits));
+                w < 0 ? static_cast<int>(-0.5 + w * (1 << kPrecisionBits))
+                      : static_cast<int>(0.5 + w * (1 << kPrecisionBits));
         }
         c.first.push_back(xmin);
         c.count.push_back(xmax);
@@ -313,7 +322,8 @@ void dct2(std::vector<double> &values, std::size_t n, std::size_t stride, std::s
     for (std::size_t k = 0; k < n; k++) {
         double sum = 0;
         for (std::size_t i = 0; i < n; i++)
-            sum += in[i] * std::cos(std::numbers::pi * static_cast<double>(k) * (2.0 * static_cast<double>(i) + 1.0) / (2.0 * static_cast<double>(n)));
+            sum += in[i] * std::cos(std::numbers::pi * static_cast<double>(k) * (2.0 * static_cast<double>(i) + 1.0) /
+                                    (2.0 * static_cast<double>(n)));
         values[offset + k * stride] = 2.0 * sum;
     }
 }
@@ -358,11 +368,13 @@ double numpy_mean(const std::vector<double> &v) {
 
 } // namespace
 
-std::vector<std::uint8_t> grey_resized(std::span<const std::uint8_t> rgb, int width, int height, int out_width, int out_height) {
+std::vector<std::uint8_t> grey_resized(std::span<const std::uint8_t> rgb, int width, int height, int out_width,
+                                       int out_height) {
     const auto w = static_cast<std::size_t>(width), h = static_cast<std::size_t>(height);
     std::vector<std::uint8_t> grey(w * h);
     for (std::size_t i = 0; i < w * h; i++)
-        grey[i] = static_cast<std::uint8_t>((rgb[i * 3] * 19595 + rgb[i * 3 + 1] * 38470 + rgb[i * 3 + 2] * 7471 + 0x8000) >> 16);
+        grey[i] = static_cast<std::uint8_t>(
+            (rgb[i * 3] * 19595 + rgb[i * 3 + 1] * 38470 + rgb[i * 3 + 2] * 7471 + 0x8000) >> 16);
 
     // across first, then down, each pass rounded to 8 bits (as Pillow does it)
     const Coefficients across = coefficients(width, out_width), down = coefficients(height, out_height);
@@ -397,7 +409,8 @@ PictureHash picture_hash(std::span<const std::uint8_t> rgb, int width, int heigh
     PictureHash hash;
 
     // phash: the picture at 64 x 64, its cosine transform, the lowest 16 x 16 terms against their median
-    const std::vector<std::uint8_t> small = grey_resized(rgb, width, height, static_cast<int>(kSide), static_cast<int>(kSide));
+    const std::vector<std::uint8_t> small =
+        grey_resized(rgb, width, height, static_cast<int>(kSide), static_cast<int>(kSide));
     std::vector<double> dct(small.begin(), small.end());
     for (std::size_t x = 0; x < kSide; x++) dct2(dct, kSide, kSide, x);     // down each column (axis 0)
     for (std::size_t y = 0; y < kSide; y++) dct2(dct, kSide, 1, y * kSide); // along each row (axis 1)
@@ -412,27 +425,33 @@ PictureHash picture_hash(std::span<const std::uint8_t> rgb, int width, int heigh
     hash.phash = hex_of(bits);
 
     // dhash: the picture at 17 x 16, each place against the one left of it
-    const std::vector<std::uint8_t> strip = grey_resized(rgb, width, height, static_cast<int>(kHash + 1), static_cast<int>(kHash));
+    const std::vector<std::uint8_t> strip =
+        grey_resized(rgb, width, height, static_cast<int>(kHash + 1), static_cast<int>(kHash));
     bits.clear();
     for (std::size_t y = 0; y < kHash; y++)
-        for (std::size_t x = 0; x < kHash; x++) bits.push_back(strip[y * (kHash + 1) + x + 1] > strip[y * (kHash + 1) + x]);
+        for (std::size_t x = 0; x < kHash; x++)
+            bits.push_back(strip[y * (kHash + 1) + x + 1] > strip[y * (kHash + 1) + x]);
     hash.dhash = hex_of(bits);
     return hash;
 }
 
-std::pair<double, int> compare_picture_hashes(const std::vector<PictureHash> &seq1, const std::vector<PictureHash> &seq2) {
+std::pair<double, int> compare_picture_hashes(const std::vector<PictureHash> &seq1,
+                                              const std::vector<PictureHash> &seq2) {
     double best = 0;
     int best_offset = 0;
     for (int offset = -5; offset <= 5; offset++) {
-        const std::size_t skip1 = offset >= 0 ? static_cast<std::size_t>(offset) : 0, skip2 = offset < 0 ? static_cast<std::size_t>(-offset) : 0;
+        const std::size_t skip1 = offset >= 0 ? static_cast<std::size_t>(offset) : 0,
+                          skip2 = offset < 0 ? static_cast<std::size_t>(-offset) : 0;
         if (skip1 > seq1.size() || skip2 > seq2.size()) continue;
         const std::size_t length = std::min(seq1.size() - skip1, seq2.size() - skip2);
         if (length < 10) continue;
         std::vector<double> similarities;
         for (std::size_t i = 0; i < length; i++) {
             const PictureHash &a = seq1[skip1 + i], &b = seq2[skip2 + i];
-            const double ph = 1 - (static_cast<double>(hex_distance(a.phash, b.phash)) / static_cast<double>(a.phash.size() * 4));
-            const double dh = 1 - (static_cast<double>(hex_distance(a.dhash, b.dhash)) / static_cast<double>(a.dhash.size() * 4));
+            const double ph =
+                1 - (static_cast<double>(hex_distance(a.phash, b.phash)) / static_cast<double>(a.phash.size() * 4));
+            const double dh =
+                1 - (static_cast<double>(hex_distance(a.dhash, b.dhash)) / static_cast<double>(a.dhash.size() * 4));
             similarities.push_back((ph + dh) / 2);
         }
         const double average = numpy_mean(similarities);

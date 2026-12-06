@@ -30,7 +30,8 @@ void scan_into(const std::string &dir, const std::string &rel, const Options &op
         if (py::islink(full)) continue; // a link is never followed, never deleted
         std::string reason = classify(name, options);
         if (reason.empty()) continue;
-        out.push_back({full, rel.empty() ? name : rel + "/" + name, py::getsize(full).value_or(0), std::move(reason), true});
+        out.push_back(
+            {full, rel.empty() ? name : rel + "/" + name, py::getsize(full).value_or(0), std::move(reason), true});
     }
     if (!options.recurse) return;
     for (const std::string &name : listing.dirs) {
@@ -84,7 +85,8 @@ std::string human_size(std::uint64_t bytes) {
     double num = static_cast<double>(bytes);
     for (const std::string_view unit : {"B", "KB", "MB", "GB", "TB"}) {
         if (num < 1024.0 || unit == "TB")
-            return unit == "B" ? std::format("{} B", static_cast<std::uint64_t>(num)) : std::format("{:.1f} {}", num, unit);
+            return unit == "B" ? std::format("{} B", static_cast<std::uint64_t>(num))
+                               : std::format("{:.1f} {}", num, unit);
         num /= 1024.0;
     }
     return {};

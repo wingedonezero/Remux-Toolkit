@@ -145,26 +145,27 @@ MkvSplitterPage::MkvSplitterPage(const ToolContext &context, QWidget *parent)
     {
         const QStringList tips = {
             QStringLiteral("Splits at the chapter start nearest each multiple of the target episode length.\n"
-            "If the disc divides into equal episodes, those exact boundaries are used.\n"
-            "A short tail (extra credits, previews) stays with the last episode."),
+                           "If the disc divides into equal episodes, those exact boundaries are used.\n"
+                           "A short tail (extra credits, previews) stays with the last episode."),
             QStringLiteral("Labels each chapter Long / Medium / Short by length and looks for a repeating\n"
-            "pattern of labels (e.g. S L L S). Splits where the pattern repeats."),
+                           "pattern of labels (e.g. S L L S). Splits where the pattern repeats."),
             QStringLiteral("Finds the runs of short chapters between main-content chapters and splits\n"
-            "at the gaps that are much longer than the average gap."),
+                           "at the gaps that are much longer than the average gap."),
             QStringLiteral("Groups consecutive main-content chapters, and in each gap between groups\n"
-            "splits after the shortest chapter."),
+                           "splits after the shortest chapter."),
             QStringLiteral("You say how many episodes there are; it splits at the largest gaps\n"
-            "between main-content chapters."),
+                           "between main-content chapters."),
             QStringLiteral("Cuts the last N chapters off the file (e.g. a trailing preview or credits).\n"
-            "The only mode that takes a folder: every .mkv in it is done the same way."),
+                           "The only mode that takes a folder: every .mkv in it is done the same way."),
             QStringLiteral("You tick the chapters to split before, in the Chapters table.\n"
-            "Same as MKVToolNix's \"Before chapters\"."),
+                           "Same as MKVToolNix's \"Before chapters\"."),
             QStringLiteral("You type the timestamps to split after. Chapters are not needed.\n"
-            "Same as MKVToolNix's \"After specific timestamps\"."),
+                           "Same as MKVToolNix's \"After specific timestamps\"."),
         };
         for (int i = 0; i < mode_->count() && i < tips.size(); i++) mode_->setItemData(i, tips[i], Qt::ToolTipRole);
-        mode_->setToolTip(QStringLiteral("How the split points are chosen. Hover an entry in the list for what it does.\n"
-            "All modes cut only at chapter starts (or your timestamps), at the next key frame."));
+        mode_->setToolTip(
+            QStringLiteral("How the split points are chosen. Hover an entry in the list for what it does.\n"
+                           "All modes cut only at chapter starts (or your timestamps), at the next key frame."));
     }
     connect(mode_, &QComboBox::currentTextChanged, this, [this] { onModeChanged(); });
     analysisLayout->addRow(QStringLiteral("Analysis Mode:"), mode_);
@@ -175,19 +176,22 @@ MkvSplitterPage::MkvSplitterPage(const ToolContext &context, QWidget *parent)
     target_->setValidator(new QRegularExpressionValidator(
         QRegularExpression(QStringLiteral(R"(\d{1,3}(:[0-5]?\d?|\.\d{0,3})?)")), target_));
     target_->setToolTip(QStringLiteral("How long one episode runs, as mm:ss (23:40) or minutes (23.5).\n"
-            "Each split is placed at the chapter start closest to a multiple of this."));
+                                       "Each split is placed at the chapter start closest to a multiple of this."));
     minDuration_ = new QDoubleSpinBox;
-    minDuration_->setToolTip(QStringLiteral("A chapter longer than this counts as main content (an episode's body).\n"
-            "Lower it if episodes are chaptered in parts and no single chapter is this long."));
+    minDuration_->setToolTip(
+        QStringLiteral("A chapter longer than this counts as main content (an episode's body).\n"
+                       "Lower it if episodes are chaptered in parts and no single chapter is this long."));
     minDuration_->setSuffix(QStringLiteral(" min"));
     minDuration_->setRange(0.1, 240);
     numEpisodes_ = new QSpinBox;
     numEpisodes_->setRange(2, 100);
-    numEpisodes_->setToolTip(QStringLiteral("How many episodes the file holds. The file is cut at the (this minus one) largest gaps."));
+    numEpisodes_->setToolTip(
+        QStringLiteral("How many episodes the file holds. The file is cut at the (this minus one) largest gaps."));
     chaptersFromEnd_ = new QSpinBox;
     chaptersFromEnd_->setRange(1, 100);
-    chaptersFromEnd_->setToolTip(QStringLiteral("How many chapters to cut off the end. The file is split before the first of them:\n"
-            "part 001 is what you keep, part 002 is what was cut off."));
+    chaptersFromEnd_->setToolTip(
+        QStringLiteral("How many chapters to cut off the end. The file is split before the first of them:\n"
+                       "part 001 is what you keep, part 002 is what was cut off."));
 
     // the chapters mode: the picking is done in the chapter table
     auto *chaptersPage = new QWidget;
@@ -227,12 +231,14 @@ MkvSplitterPage::MkvSplitterPage(const ToolContext &context, QWidget *parent)
     analysisLayout->addRow(params_);
 
     analyze_ = new QPushButton(QStringLiteral("Analyze File"));
-    analyze_->setToolTip(QStringLiteral("Read the file's tracks and chapters and work out the split points for the chosen mode.\n"
-            "Nothing is written. The log shows how each split was decided."));
+    analyze_->setToolTip(
+        QStringLiteral("Read the file's tracks and chapters and work out the split points for the chosen mode.\n"
+                       "Nothing is written. The log shows how each split was decided."));
     path_->setToolTip(QStringLiteral("The MKV to split. Type or paste a path, drag a file here, or use Browse.\n"
-            "In \"Remove Chapters from End\" mode a folder can be given instead."));
+                                     "In \"Remove Chapters from End\" mode a folder can be given instead."));
     browse->setToolTip(QStringLiteral("Choose the MKV file to split."));
-    browseFolder_->setToolTip(QStringLiteral("Choose a folder: every .mkv directly inside it is processed (sub-folders are not)."));
+    browseFolder_->setToolTip(
+        QStringLiteral("Choose a folder: every .mkv directly inside it is processed (sub-folders are not)."));
     connect(analyze_, &QPushButton::clicked, this, [this] { startAnalysis(); });
     analysisLayout->addRow(analyze_);
     topLayout->addWidget(analysisGroup);
@@ -258,8 +264,9 @@ MkvSplitterPage::MkvSplitterPage(const ToolContext &context, QWidget *parent)
     tracks_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     tracks_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     tracks_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    tracks_->setToolTip(QStringLiteral("The file's tracks. The Language cell can be typed over (e.g. und to jpn):\n"
-            "a changed language is written to every part via mkvmerge's --language option."));
+    tracks_->setToolTip(
+        QStringLiteral("The file's tracks. The Language cell can be typed over (e.g. und to jpn):\n"
+                       "a changed language is written to every part via mkvmerge's --language option."));
     tracksLayout->addWidget(tracks_);
     resultsSplitter->addWidget(tracksWidget);
 
@@ -291,8 +298,9 @@ MkvSplitterPage::MkvSplitterPage(const ToolContext &context, QWidget *parent)
         const QString existing = timestamps_->text().trimmed();
         timestamps_->setText(existing.isEmpty() ? stamp : QStringLiteral("%1, %2").arg(existing, stamp));
     });
-    chapters_->setToolTip(QStringLiteral("The file's chapters. In \"Before Chapters\" mode, tick the ones to split before.\n"
-            "In \"After Timestamps\" mode, double-click a row to add its start time to the list."));
+    chapters_->setToolTip(
+        QStringLiteral("The file's chapters. In \"Before Chapters\" mode, tick the ones to split before.\n"
+                       "In \"After Timestamps\" mode, double-click a row to add its start time to the list."));
     chaptersLayout->addWidget(chapters_);
     chaptersWidget_->setVisible(false);
     resultsSplitter->addWidget(chaptersWidget_);
@@ -319,13 +327,17 @@ MkvSplitterPage::MkvSplitterPage(const ToolContext &context, QWidget *parent)
     connect(copy, &QPushButton::clicked, this, [this] {
         if (!command_->text().isEmpty()) QApplication::clipboard()->setText(command_->text());
     });
-    command_->setToolTip(QStringLiteral("The mkvmerge command that will run. Output is \"<name>-split-001.mkv\", -002 and so on,\n"
-            "beside the source file. The source is not changed."));
-    generate_->setToolTip(QStringLiteral("Rebuild the command from the current split points and any language you typed over."));
-    execute_->setToolTip(QStringLiteral("Run the command (or, after analyzing a folder, every file's command in turn).\n"
-            "mkvmerge's output appears in the log."));
+    command_->setToolTip(
+        QStringLiteral("The mkvmerge command that will run. Output is \"<name>-split-001.mkv\", -002 and so on,\n"
+                       "beside the source file. The source is not changed."));
+    generate_->setToolTip(
+        QStringLiteral("Rebuild the command from the current split points and any language you typed over."));
+    execute_->setToolTip(
+        QStringLiteral("Run the command (or, after analyzing a folder, every file's command in turn).\n"
+                       "mkvmerge's output appears in the log."));
     copy->setToolTip(QStringLiteral("Copy the command to the clipboard, to run it yourself."));
-    log_->setToolTip(QStringLiteral("What the analysis decided and why, then mkvmerge's own output when the command runs."));
+    log_->setToolTip(
+        QStringLiteral("What the analysis decided and why, then mkvmerge's own output when the command runs."));
     commandRow->addWidget(command_, 1);
     commandRow->addWidget(generate_);
     commandRow->addWidget(execute_);
@@ -454,7 +466,8 @@ void MkvSplitterPage::setAllChapterChecks(bool checked) {
     populatingChapters_ = true;
     for (int row = 0; row < chapters_->rowCount(); row++) {
         QTableWidgetItem *item = chapters_->item(row, 0);
-        if (item && (item->flags() & Qt::ItemIsUserCheckable)) item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
+        if (item && (item->flags() & Qt::ItemIsUserCheckable))
+            item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
     }
     populatingChapters_ = false;
     generateCommand();
@@ -482,7 +495,8 @@ void MkvSplitterPage::startAnalysis() {
 
     if (rtk::py::isdir(path)) {
         if (now != splitter::kRemoveFromEnd) {
-            log_->setPlainText(QStringLiteral("Error: Folder input is only supported in 'Remove Chapters from End' mode."));
+            log_->setPlainText(
+                QStringLiteral("Error: Folder input is only supported in 'Remove Chapters from End' mode."));
             return;
         }
         const std::vector<std::string> files = splitter::mkv_files_in(path);
@@ -626,8 +640,8 @@ void MkvSplitterPage::generateCommand() {
         }
     }
     command_->setPlaceholderText(QString());
-    command_->setText(qs(splitter::generate_mkvmerge_command(QFile::encodeName(path_->text()).toStdString(), points, mods,
-                                                             splitter::split_kind_for_mode(now))));
+    command_->setText(qs(splitter::generate_mkvmerge_command(QFile::encodeName(path_->text()).toStdString(), points,
+                                                             mods, splitter::split_kind_for_mode(now))));
 }
 
 void MkvSplitterPage::executeCommand() {
@@ -643,34 +657,34 @@ void MkvSplitterPage::executeCommand() {
         log_->setPlainText(QStringLiteral("--- EXECUTING BATCH (%1 files) ---\n").arg(batchCommands_.size()));
         setControlsEnabled(false);
         const auto commands = batchCommands_;
-        execution_.start(
-            this,
-            [append, finished, commands](const std::atomic<bool> &cancel, const Worker::Post &post) {
-                if (const auto code = splitter::run_batch(commands, append(post), &cancel)) post([finished, code] { finished(*code); });
-            },
-            {});
+        execution_.start(this,
+                         [append, finished, commands](const std::atomic<bool> &cancel, const Worker::Post &post) {
+                             if (const auto code = splitter::run_batch(commands, append(post), &cancel))
+                                 post([finished, code] { finished(*code); });
+                         },
+                         {});
         return;
     }
 
     const std::string command = utf8(command_->text());
     if (command.empty()) {
-        log_->setPlainText(QStringLiteral("No command to execute. Please analyze a file and generate a command first."));
+        log_->setPlainText(
+            QStringLiteral("No command to execute. Please analyze a file and generate a command first."));
         return;
     }
     log_->setPlainText(QStringLiteral("--- EXECUTING COMMAND ---\n%1\n\n").arg(qs(command)));
     setControlsEnabled(false);
-    execution_.start(
-        this,
-        [append, finished, command](const std::atomic<bool> &cancel, const Worker::Post &post) {
-            const auto ran = splitter::run_command_line(command, append(post), &cancel);
-            if (!ran) {
-                post([append, post, finished, text = ran.error().text] {
-                    append(post)(std::format("FATAL EXECUTION ERROR: {}", text));
-                    finished(-1);
-                });
-            } else if (*ran) {
-                post([finished, code = **ran] { finished(code); });
-            }
-        },
-        {});
+    execution_.start(this,
+                     [append, finished, command](const std::atomic<bool> &cancel, const Worker::Post &post) {
+                         const auto ran = splitter::run_command_line(command, append(post), &cancel);
+                         if (!ran) {
+                             post([append, post, finished, text = ran.error().text] {
+                                 append(post)(std::format("FATAL EXECUTION ERROR: {}", text));
+                                 finished(-1);
+                             });
+                         } else if (*ran) {
+                             post([finished, code = **ran] { finished(code); });
+                         }
+                     },
+                     {});
 }

@@ -111,7 +111,8 @@ struct TrackMod {
 // copies): the output is "<name>-split.mkv" beside the source, which
 // mkvmerge numbers -001, -002 and on.
 std::string generate_mkvmerge_command(const std::string &input_path, const std::vector<std::string> &split_points,
-                                      const std::vector<TrackMod> &track_mods, std::string_view split_kind = "chapters");
+                                      const std::vector<TrackMod> &track_mods,
+                                      std::string_view split_kind = "chapters");
 
 // shlex.split(text): a command line as its words.
 Result<std::vector<std::string>> shlex_split(std::string_view text);

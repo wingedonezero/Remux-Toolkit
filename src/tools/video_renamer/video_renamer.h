@@ -87,7 +87,8 @@ std::vector<std::string> video_files(const std::string &folder);
 
 // Matches every remux file. Events come from the calling thread.
 void run_matching(const std::vector<std::string> &references, const std::vector<std::string> &remuxes,
-                  const Settings &settings, Cache &cache, const Events &events, const std::atomic<bool> *cancel = nullptr);
+                  const Settings &settings, Cache &cache, const Events &events,
+                  const std::atomic<bool> *cancel = nullptr);
 
 // The new path of a remux file matched to a reference: the reference's name
 // with the remux file's own extension, in the remux file's folder.

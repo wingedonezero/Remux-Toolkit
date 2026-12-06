@@ -19,8 +19,8 @@ namespace {
 torch::Tensor load(const std::string &path, int64_t pairs, int64_t length, const torch::Device &device) {
     const Input input(path, static_cast<size_t>(pairs * length) * sizeof(float));
     // from_blob does not own the memory: the copy to the device (or the clone) does
-    const torch::Tensor mapped =
-        torch::from_blob(const_cast<void *>(input.data()), {pairs, length}, torch::TensorOptions().dtype(torch::kFloat32));
+    const torch::Tensor mapped = torch::from_blob(const_cast<void *>(input.data()), {pairs, length},
+                                                  torch::TensorOptions().dtype(torch::kFloat32));
     return device.is_cuda() ? mapped.to(device) : mapped.clone();
 }
 
@@ -56,7 +56,8 @@ int task_correlate_session() {
         const torch::Tensor spectrum = torch::fft::rfft(r, size, 1) * torch::conj(torch::fft::rfft(t, size, 1));
         const torch::Tensor circular = torch::fft::irfft(spectrum, size, 1);
         // lag m >= 0 is at index m, lag m < 0 at index size + m: laid out from -(L-1) to L-1
-        const torch::Tensor full = torch::cat({circular.narrow(1, size - (length - 1), length - 1), circular.narrow(1, 0, length)}, 1);
+        const torch::Tensor full =
+            torch::cat({circular.narrow(1, size - (length - 1), length - 1), circular.narrow(1, 0, length)}, 1);
 
         const torch::Tensor magnitude = full.abs();
         const torch::Tensor k = magnitude.argmax(1);

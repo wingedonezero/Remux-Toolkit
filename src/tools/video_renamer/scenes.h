@@ -23,7 +23,8 @@
 namespace rtk::video_renamer {
 
 // cv2.resize(image, (out_width, out_height), interpolation=cv2.INTER_LINEAR) of 8-bit BGR.
-std::vector<std::uint8_t> cv_resize_linear(std::span<const std::uint8_t> bgr, int width, int height, int out_width, int out_height);
+std::vector<std::uint8_t> cv_resize_linear(std::span<const std::uint8_t> bgr, int width, int height, int out_width,
+                                           int out_height);
 // cv2.cvtColor(image, cv2.COLOR_BGR2HSV) of 8-bit BGR: hue 0 to 179, saturation and value 0 to 255.
 std::vector<std::uint8_t> cv_bgr_to_hsv(std::span<const std::uint8_t> bgr);
 

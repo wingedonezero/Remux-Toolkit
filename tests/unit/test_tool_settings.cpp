@@ -96,22 +96,30 @@ TEST(settings_mistakes_in_the_tool_throw) {
     bool threw = false;
     try {
         (void)s.whole("no_such");
-    } catch (const std::logic_error &) { threw = true; }
+    } catch (const std::logic_error &) {
+        threw = true;
+    }
     CHECK(threw);
     threw = false;
     try {
         (void)s.text("confidence");
-    } catch (const std::logic_error &) { threw = true; }
+    } catch (const std::logic_error &) {
+        threw = true;
+    }
     CHECK(threw);
     threw = false;
     try {
         s.set("recurse", std::string("yes"));
-    } catch (const std::logic_error &) { threw = true; }
+    } catch (const std::logic_error &) {
+        threw = true;
+    }
     CHECK(threw);
     threw = false;
     try {
         rtk::ToolSettings twice("x", {{"a", true}, {"a", false}});
-    } catch (const std::logic_error &) { threw = true; }
+    } catch (const std::logic_error &) {
+        threw = true;
+    }
     CHECK(threw);
 }
 

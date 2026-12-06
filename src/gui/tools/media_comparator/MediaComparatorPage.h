@@ -36,7 +36,8 @@ class MediaComparatorPage : public ToolPage {
     Worker worker_;
 
     QLineEdit *file1_ = nullptr, *file2_ = nullptr, *normSr_ = nullptr, *normCh_ = nullptr;
-    QComboBox *action_ = nullptr, *streamType_ = nullptr, *method_ = nullptr, *alignAuto_ = nullptr, *alignApplyTo_ = nullptr;
+    QComboBox *action_ = nullptr, *streamType_ = nullptr, *method_ = nullptr, *alignAuto_ = nullptr,
+              *alignApplyTo_ = nullptr;
     QStackedWidget *options_ = nullptr;
     QSpinBox *idx1_ = nullptr, *idx2_ = nullptr, *offsetMs_ = nullptr, *winMs_ = nullptr, *noiseDb_ = nullptr,
              *minGap_ = nullptr;

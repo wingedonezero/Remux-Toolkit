@@ -54,15 +54,13 @@ QTableWidgetItem *cell(const QString &text, const char *hex = nullptr) {
     return item;
 }
 
-const QString kBarThin = QStringLiteral(
-    "QProgressBar { background: #1a2535; border: none; border-radius: 2px; }"
-    "QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
-    " stop:0 #1a6fff, stop:1 #00d4ff); border-radius: 2px; }");
-const QString kBarText = QStringLiteral(
-    "QProgressBar { background: #1a2535; border: none; border-radius: 3px;"
-    " color: #aabbcc; font-size: 10px; text-align: center; }"
-    "QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
-    " stop:0 #1a6fff, stop:1 #00d4ff); border-radius: 3px; }");
+const QString kBarThin = QStringLiteral("QProgressBar { background: #1a2535; border: none; border-radius: 2px; }"
+                                        "QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+                                        " stop:0 #1a6fff, stop:1 #00d4ff); border-radius: 2px; }");
+const QString kBarText = QStringLiteral("QProgressBar { background: #1a2535; border: none; border-radius: 3px;"
+                                        " color: #aabbcc; font-size: 10px; text-align: center; }"
+                                        "QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+                                        " stop:0 #1a6fff, stop:1 #00d4ff); border-radius: 3px; }");
 
 // ---- the drop zone ----
 
@@ -92,8 +90,8 @@ class DropZone : public QFrame {
     void dragEnterEvent(QDragEnterEvent *e) override {
         if (e->mimeData()->hasUrls()) {
             e->acceptProposedAction();
-            setStyleSheet(QStringLiteral(
-                "#DropZone { border: 2px dashed #4a9eff; border-radius: 8px; background: #0d1f30; }"));
+            setStyleSheet(
+                QStringLiteral("#DropZone { border: 2px dashed #4a9eff; border-radius: 8px; background: #0d1f30; }"));
         } else {
             e->ignore();
         }
@@ -123,9 +121,9 @@ class DropZone : public QFrame {
 
   private:
     void setIdle() {
-        setStyleSheet(QStringLiteral(
-            "#DropZone { border: 2px dashed #2a3a4a; border-radius: 8px; background: #0d1520; }"
-            "#DropZone:hover { border-color: #3a5a7a; background: #111d2a; }"));
+        setStyleSheet(
+            QStringLiteral("#DropZone { border: 2px dashed #2a3a4a; border-radius: 8px; background: #0d1520; }"
+                           "#DropZone:hover { border-color: #3a5a7a; background: #111d2a; }"));
     }
     bool folders_, files_;
 };
@@ -156,7 +154,8 @@ class CrcAppendTab : public QWidget {
         layout->setSpacing(10);
         layout->setContentsMargins(12, 12, 12, 12);
 
-        auto *drop = new DropZone(QStringLiteral("Drop files here to compute CRC32  •  or click to browse"), false, true);
+        auto *drop =
+            new DropZone(QStringLiteral("Drop files here to compute CRC32  •  or click to browse"), false, true);
         drop->onPaths = [this](const QStringList &paths) { addFiles(paths); };
         layout->addWidget(drop);
 
@@ -173,20 +172,25 @@ class CrcAppendTab : public QWidget {
         rename = new QCheckBox(QStringLiteral("Rename files on disk"));
         rename->setChecked(true);
         rename->setStyleSheet(QStringLiteral("color: #aabbcc;"));
-        rename->setToolTip(QStringLiteral("Checked: each file is renamed on disk to carry its CRC32, e.g.\n"
-            "\"File.mkv\" becomes \"File (ABCD1234).mkv\".\n"
-            "Unchecked: the CRC32 and the new name are only shown in the table; no file is touched.\n"
-            "A CRC already in a name is always replaced, never added to."));
+        rename->setToolTip(
+            QStringLiteral("Checked: each file is renamed on disk to carry its CRC32, e.g.\n"
+                           "\"File.mkv\" becomes \"File (ABCD1234).mkv\".\n"
+                           "Unchecked: the CRC32 and the new name are only shown in the table; no file is touched.\n"
+                           "A CRC already in a name is always replaced, never added to."));
         opts->addWidget(rename);
         opts->addStretch();
         auto *clear = button(QStringLiteral("Clear"), "secondary");
-        clear->setToolTip(QStringLiteral("Empties the list (and stops a run in progress). Files already renamed stay renamed."));
+        clear->setToolTip(
+            QStringLiteral("Empties the list (and stops a run in progress). Files already renamed stay renamed."));
         connect(clear, &QPushButton::clicked, this, [this] { clearAll(); });
         run_ = button(kRunText, "primary");
-        run_->setToolTip(QStringLiteral("Reads every pending file, works out its CRC32 and (if \"Rename files on disk\" is checked) renames it.\n"
+        run_->setToolTip(QStringLiteral(
+            "Reads every pending file, works out its CRC32 and (if \"Rename files on disk\" is checked) renames it.\n"
             "Files already marked Done or Error are skipped. Click again while it runs to cancel."));
-        drop->setToolTip(QStringLiteral("Drop files here, or click to choose them. Folders are not taken on this tab."));
-        table_->setToolTip(QStringLiteral("Original Name: the file as added.  New Name: its name with the CRC32 (or the error, if it failed).\n"
+        drop->setToolTip(
+            QStringLiteral("Drop files here, or click to choose them. Folders are not taken on this tab."));
+        table_->setToolTip(QStringLiteral(
+            "Original Name: the file as added.  New Name: its name with the CRC32 (or the error, if it failed).\n"
             "CRC32: the checksum of the file's contents.  Status: Pending, Hashing n%, Done or Error."));
         connect(run_, &QPushButton::clicked, this, [this] { run(); });
         opts->addWidget(clear);
@@ -312,8 +316,9 @@ class Md5ManifestTab : public QWidget {
         layout->setSpacing(10);
         layout->setContentsMargins(12, 12, 12, 12);
 
-        auto *drop = new DropZone(
-            QStringLiteral("Drop a FOLDER here to generate recursive MD5 manifest  •  or click to browse"), true, false);
+        auto *drop =
+            new DropZone(QStringLiteral("Drop a FOLDER here to generate recursive MD5 manifest  •  or click to browse"),
+                         true, false);
         drop->onPaths = [this](const QStringList &paths) { setFolder(paths); };
         layout->addWidget(drop);
 
@@ -349,10 +354,12 @@ class Md5ManifestTab : public QWidget {
         clear->setToolTip(QStringLiteral("Forgets the chosen folder and empties the log. Nothing on disk is changed."));
         connect(clear, &QPushButton::clicked, this, [this] { clearAll(); });
         run_ = button(kRunText, "primary");
-        run_->setToolTip(QStringLiteral("Hashes every file in the folder and its sub-folders (existing .md5 files are left out)\n"
-            "and writes \"<folder name>.md5\" inside the folder, one \"<md5> *<path>\" line per file.\n"
-            "The manifest is written only when every file was read; cancelling writes nothing."));
-        drop->setToolTip(QStringLiteral("Drop one folder here, or click to choose it. Files are not taken on this tab."));
+        run_->setToolTip(
+            QStringLiteral("Hashes every file in the folder and its sub-folders (existing .md5 files are left out)\n"
+                           "and writes \"<folder name>.md5\" inside the folder, one \"<md5> *<path>\" line per file.\n"
+                           "The manifest is written only when every file was read; cancelling writes nothing."));
+        drop->setToolTip(
+            QStringLiteral("Drop one folder here, or click to choose it. Files are not taken on this tab."));
         connect(run_, &QPushButton::clicked, this, [this] { run(); });
         buttons->addWidget(clear);
         buttons->addWidget(run_);
@@ -425,7 +432,9 @@ class Md5ManifestTab : public QWidget {
                         progress_->setValue(100);
                         log(QString());
                         log(QStringLiteral("✅ Manifest created: %1").arg(qs(made->manifest_path)), "#00cc88");
-                        log(QStringLiteral("   Files: %1  |  Total: %2").arg(made->files).arg(qs(crc::format_size(made->bytes))),
+                        log(QStringLiteral("   Files: %1  |  Total: %2")
+                                .arg(made->files)
+                                .arg(qs(crc::format_size(made->bytes))),
                             "#6688aa");
                         fileLabel_->clear();
                         QTimer::singleShot(3000, progress_, &QWidget::hide);
@@ -493,18 +502,24 @@ class VerifyTab : public QWidget {
         clear->setToolTip(QStringLiteral("Empties the list and the counts (and stops a run in progress)."));
         connect(clear, &QPushButton::clicked, this, [this] { clearAll(); });
         run_ = button(kRunText, "primary");
-        run_->setToolTip(QStringLiteral("Re-reads every file and compares: a CRC file against the CRC32 in its name,\n"
-            "each line of a manifest against the file it names. Nothing is changed on disk.\n"
-            "Click again while it runs to cancel."));
-        drop->setToolTip(QStringLiteral("Drop files with a CRC in their name, .md5 manifests, or folders (searched for both), or click to choose files.\n"
-            "A manifest's paths are taken from the folder the manifest is in."));
-        table_->setToolTip(QStringLiteral("Type: CRC (a file checked against its own name) or MD5 (a manifest).\n"
-            "Detail: expected and actual checksum; for a manifest, the last file checked.\n"
-            "Result: Pass, Fail, or \"No CRC\" for a file whose name carries none."));
-        total_->setToolTip(QStringLiteral("Rows in the list: one per file with a CRC in its name, one per .md5 manifest."));
-        pass_->setToolTip(QStringLiteral("Checks that passed in this run: a file whose CRC32 matches its name, or a manifest line whose file matches its MD5."));
-        fail_->setToolTip(QStringLiteral("Checks that failed: a wrong checksum, a file a manifest names that is missing,\n"
-            "a file with no CRC in its name, or a manifest that could not be read."));
+        run_->setToolTip(
+            QStringLiteral("Re-reads every file and compares: a CRC file against the CRC32 in its name,\n"
+                           "each line of a manifest against the file it names. Nothing is changed on disk.\n"
+                           "Click again while it runs to cancel."));
+        drop->setToolTip(QStringLiteral("Drop files with a CRC in their name, .md5 manifests, or folders (searched for "
+                                        "both), or click to choose files.\n"
+                                        "A manifest's paths are taken from the folder the manifest is in."));
+        table_->setToolTip(
+            QStringLiteral("Type: CRC (a file checked against its own name) or MD5 (a manifest).\n"
+                           "Detail: expected and actual checksum; for a manifest, the last file checked.\n"
+                           "Result: Pass, Fail, or \"No CRC\" for a file whose name carries none."));
+        total_->setToolTip(
+            QStringLiteral("Rows in the list: one per file with a CRC in its name, one per .md5 manifest."));
+        pass_->setToolTip(QStringLiteral("Checks that passed in this run: a file whose CRC32 matches its name, or a "
+                                         "manifest line whose file matches its MD5."));
+        fail_->setToolTip(
+            QStringLiteral("Checks that failed: a wrong checksum, a file a manifest names that is missing,\n"
+                           "a file with no CRC in its name, or a manifest that could not be read."));
         connect(run_, &QPushButton::clicked, this, [this] { run(); });
         buttons->addWidget(clear);
         buttons->addWidget(run_);
@@ -523,9 +538,10 @@ class VerifyTab : public QWidget {
         label->setMinimumWidth(80);
         // the border is the text's colour, a quarter as strong ("44" after it)
         const QString colour = QString::fromLatin1(fg);
-        label->setStyleSheet(QStringLiteral("QLabel { background: ") + QString::fromLatin1(bg) + QStringLiteral("; color: ") +
-                             colour + QStringLiteral("; border: 1px solid ") + colour +
-                             QStringLiteral("44; border-radius: 4px; font-size: 12px; font-weight: bold; padding: 0 10px; }"));
+        label->setStyleSheet(
+            QStringLiteral("QLabel { background: ") + QString::fromLatin1(bg) + QStringLiteral("; color: ") + colour +
+            QStringLiteral("; border: 1px solid ") + colour +
+            QStringLiteral("44; border-radius: 4px; font-size: 12px; font-weight: bold; padding: 0 10px; }"));
         return label;
     }
 
@@ -537,8 +553,10 @@ class VerifyTab : public QWidget {
             table_->insertRow(row);
             table_->setItem(row, 0, cell(qs(task.path)));
             const bool isCrc = task.kind == crc::VerifyTask::Kind::Crc;
-            table_->setItem(row, 1, cell(isCrc ? QStringLiteral("CRC") : QStringLiteral("MD5"), isCrc ? "#4a9eff" : "#ffaa44"));
-            table_->setItem(row, 2, cell(isCrc ? QStringLiteral("—") : QStringLiteral("base: %1").arg(qs(task.base_dir))));
+            table_->setItem(row, 1,
+                            cell(isCrc ? QStringLiteral("CRC") : QStringLiteral("MD5"), isCrc ? "#4a9eff" : "#ffaa44"));
+            table_->setItem(row, 2,
+                            cell(isCrc ? QStringLiteral("—") : QStringLiteral("base: %1").arg(qs(task.base_dir))));
             table_->setItem(row, 3, cell(QStringLiteral("Pending"), "#6688aa"));
             tasks_.push_back(std::move(task));
         }
@@ -576,7 +594,8 @@ class VerifyTab : public QWidget {
             this,
             [this, tasks](const std::atomic<bool> &cancel, const Worker::Post &post) {
                 crc::VerifyEvents events;
-                events.result = [this, post](std::size_t task, const std::string &path, bool ok, const std::string &detail) {
+                events.result = [this, post](std::size_t task, const std::string &path, bool ok,
+                                             const std::string &detail) {
                     post([this, task, path, ok, detail] { onResult(task, path, ok, detail); });
                 };
                 events.progress = [this, post](std::size_t done, std::size_t total) {
@@ -768,8 +787,7 @@ QLabel { color: #c8d8e8; }
 } // namespace
 
 CrcToolPage::CrcToolPage(const ToolContext &context, QWidget *parent)
-    : ToolPage(context, parent),
-      settings_(context.settingsFile, {{"rename_files", true}}) {
+    : ToolPage(context, parent), settings_(context.settingsFile, {{"rename_files", true}}) {
     setStyleSheet(QString::fromUtf8(kStyle));
 
     auto *layout = new QVBoxLayout(this);

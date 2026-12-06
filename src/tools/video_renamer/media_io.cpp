@@ -102,8 +102,9 @@ std::optional<double> get_media_duration(const std::string &path, const std::ato
     const json &format = data["format"];
     const auto found = format.find("duration");
     if (found == format.end()) return std::nullopt;
-    const auto value = found->is_string() ? py::to_float(found->get<std::string>())
-                                          : found->is_number() ? std::optional<double>(found->get<double>()) : std::nullopt;
+    const auto value = found->is_string()   ? py::to_float(found->get<std::string>())
+                       : found->is_number() ? std::optional<double>(found->get<double>())
+                                            : std::nullopt;
     return value && *value > 0 ? value : std::nullopt;
 }
 
@@ -124,7 +125,14 @@ std::optional<std::int64_t> pick_audio_stream(const std::vector<StreamInfo> &str
 
 std::optional<std::vector<float>> extract_audio(const std::string &path, const AudioRequest &request,
                                                 const std::atomic<bool> *cancel) {
-    std::vector<std::string> args = {"-nostdin", "-v", "error", "-ss", py::repr_float(request.start_time), "-i", path, "-map",
+    std::vector<std::string> args = {"-nostdin",
+                                     "-v",
+                                     "error",
+                                     "-ss",
+                                     py::repr_float(request.start_time),
+                                     "-i",
+                                     path,
+                                     "-map",
                                      map_arg(request.stream)};
     if (request.mono) args.insert(args.end(), {"-ac", "1"});
     args.insert(args.end(), {"-ar", std::to_string(request.sample_rate)});
@@ -137,9 +145,10 @@ std::optional<std::vector<float>> extract_audio(const std::string &path, const A
 }
 
 std::optional<Frame> extract_frame(const std::string &path, double seconds, const std::atomic<bool> *cancel) {
-    const Ran probe = run("ffprobe",
-                          {"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", path},
-                          cancel);
+    const Ran probe = run(
+        "ffprobe",
+        {"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", path},
+        cancel);
     if (!probe.ok) return std::nullopt;
     const std::string size = py::strip(probe.out);
     const std::size_t x = size.find('x');
@@ -148,11 +157,13 @@ std::optional<Frame> extract_frame(const std::string &path, double seconds, cons
     try {
         frame.width = std::stoi(size.substr(0, x));
         frame.height = std::stoi(size.substr(x + 1));
-    } catch (const std::exception &) { return std::nullopt; }
+    } catch (const std::exception &) {
+        return std::nullopt;
+    }
     if (frame.width <= 0 || frame.height <= 0) return std::nullopt;
     Ran ran = run("ffmpeg",
-                  {"-nostdin", "-v", "error", "-ss", py::repr_float(seconds), "-i", path, "-frames:v", "1", "-f", "image2pipe",
-                   "-vcodec", "rawvideo", "-pix_fmt", "rgb24", "-"},
+                  {"-nostdin", "-v", "error", "-ss", py::repr_float(seconds), "-i", path, "-frames:v", "1", "-f",
+                   "image2pipe", "-vcodec", "rawvideo", "-pix_fmt", "rgb24", "-"},
                   cancel);
     const std::size_t bytes = static_cast<std::size_t>(frame.width) * static_cast<std::size_t>(frame.height) * 3;
     if (!ran.ok || ran.out.size() != bytes) return std::nullopt;
@@ -182,13 +193,14 @@ std::optional<ChromaprintAudio> extract_chromaprint_audio(const std::string &pat
     // what fpcalc's own reader does with that stream before Chromaprint sees it
     const int rate = media::chromaprint_sample_rate();
     const Ran two = run("ffmpeg",
-                        {"-v", "error", "-f", "s16le", "-ar", std::to_string(kRate), "-ac", std::to_string(kChannels), "-i", "-",
-                         "-ac", "1", "-ar", std::to_string(rate), "-f", "s16le", "-"},
+                        {"-v", "error", "-f", "s16le", "-ar", std::to_string(kRate), "-ac", std::to_string(kChannels),
+                         "-i", "-", "-ac", "1", "-ar", std::to_string(rate), "-f", "s16le", "-"},
                         cancel, {}, head);
     if (!two.ok) return std::nullopt;
     ChromaprintAudio audio;
     audio.samples = samples_of<std::int16_t>(two.out);
-    audio.samples.resize(std::min<std::size_t>(audio.samples.size(), static_cast<std::size_t>(120) * static_cast<std::size_t>(rate)));
+    audio.samples.resize(
+        std::min<std::size_t>(audio.samples.size(), static_cast<std::size_t>(120) * static_cast<std::size_t>(rate)));
     audio.duration = static_cast<double>(total) / static_cast<double>(kBytesPerSecond);
     return audio;
 }

@@ -38,15 +38,15 @@ constexpr std::array<Category, 4> kSubs = {{
 
 // So "en", "eng" and "english" all match the same tracks.
 constexpr std::array<std::array<std::string_view, 4>, 28> kLangGroups = {{
-    {"en", "eng", "english"},   {"ja", "jpn", "japanese"},      {"es", "spa", "spanish"},
-    {"fr", "fre", "fra", "french"}, {"de", "ger", "deu", "german"}, {"it", "ita", "italian"},
-    {"pt", "por", "portuguese"}, {"ru", "rus", "russian"},      {"zh", "chi", "zho", "chinese"},
-    {"ko", "kor", "korean"},     {"ar", "ara", "arabic"},       {"hi", "hin", "hindi"},
-    {"nl", "dut", "nld", "dutch"}, {"pl", "pol", "polish"},     {"sv", "swe", "swedish"},
-    {"no", "nor", "norwegian"},  {"da", "dan", "danish"},       {"fi", "fin", "finnish"},
-    {"cs", "cze", "ces", "czech"}, {"hu", "hun", "hungarian"},  {"th", "tha", "thai"},
-    {"tr", "tur", "turkish"},    {"el", "gre", "ell", "greek"}, {"he", "heb", "hebrew"},
-    {"uk", "ukr", "ukrainian"},  {"vi", "vie", "vietnamese"},   {"id", "ind", "indonesian"},
+    {"en", "eng", "english"},         {"ja", "jpn", "japanese"},      {"es", "spa", "spanish"},
+    {"fr", "fre", "fra", "french"},   {"de", "ger", "deu", "german"}, {"it", "ita", "italian"},
+    {"pt", "por", "portuguese"},      {"ru", "rus", "russian"},       {"zh", "chi", "zho", "chinese"},
+    {"ko", "kor", "korean"},          {"ar", "ara", "arabic"},        {"hi", "hin", "hindi"},
+    {"nl", "dut", "nld", "dutch"},    {"pl", "pol", "polish"},        {"sv", "swe", "swedish"},
+    {"no", "nor", "norwegian"},       {"da", "dan", "danish"},        {"fi", "fin", "finnish"},
+    {"cs", "cze", "ces", "czech"},    {"hu", "hun", "hungarian"},     {"th", "tha", "thai"},
+    {"tr", "tur", "turkish"},         {"el", "gre", "ell", "greek"},  {"he", "heb", "hebrew"},
+    {"uk", "ukr", "ukrainian"},       {"vi", "vie", "vietnamese"},    {"id", "ind", "indonesian"},
     {"ro", "rum", "ron", "romanian"},
 }};
 
@@ -148,7 +148,8 @@ std::string classify_audio(std::string_view codec, std::string_view codec_id) {
     if (has(c, "alac") || cid == "A_ALAC") return {};
     if (cid.starts_with("A_PCM") || c.starts_with("pcm") || has(c, "wavpack")) return {};
 
-    if (cid == "A_DTS" || c.starts_with("dts")) return has(c, "high resolution") || has(c, "express") ? "dts_hra" : "dts_core";
+    if (cid == "A_DTS" || c.starts_with("dts"))
+        return has(c, "high resolution") || has(c, "express") ? "dts_hra" : "dts_core";
     if (cid == "A_EAC3" || has(c, "e-ac-3") || has(c, "eac3") || has(c, "eac-3")) return "eac3";
     if (cid == "A_AC3" || c == "ac-3" || c == "ac3" || has(c, "ac-3")) return "ac3";
     if (cid.starts_with("A_AAC") || has(c, "aac")) return "aac";
@@ -162,7 +163,8 @@ std::string classify_subtitle(std::string_view codec, std::string_view codec_id)
     const std::string c = py::lower_for_compare(codec);
     const std::string cid = upper_for_compare(codec_id);
     if (cid == "S_TEXT/UTF8" || cid == "S_TEXT/SRT" || has(c, "subrip")) return "srt";
-    if (cid == "S_TEXT/ASS" || cid == "S_TEXT/SSA" || cid == "S_ASS" || cid == "S_SSA" || has(c, "substation")) return "ass";
+    if (cid == "S_TEXT/ASS" || cid == "S_TEXT/SSA" || cid == "S_ASS" || cid == "S_SSA" || has(c, "substation"))
+        return "ass";
     if (cid == "S_HDMV/PGS" || has(c, "pgs")) return "pgs";
     if (cid == "S_VOBSUB" || has(c, "vobsub")) return "vobsub";
     return {};
@@ -316,8 +318,8 @@ std::vector<std::string> verify_output(const FileAnalysis &source, const std::st
         }
         for (std::size_t i = 0; i < got.size(); i++)
             if (expected[i].codec != got[i].codec)
-                problems.push_back(
-                    std::format("kept {} track mismatch: expected {}, found {}", kind, expected[i].codec, got[i].codec));
+                problems.push_back(std::format("kept {} track mismatch: expected {}, found {}", kind, expected[i].codec,
+                                               got[i].codec));
     };
     check("audio", plan.keep_audio, out.audio);
     check("subtitle", plan.keep_subs, out.subs);
@@ -362,7 +364,8 @@ std::vector<FileResult> run_process(const std::vector<FileAnalysis> &analyses, c
         }
         if (!plan.remove_subs.empty()) {
             std::vector<std::string> parts;
-            for (const Track &t : plan.remove_subs) parts.push_back(std::format("{} {} (id {})", t.codec, t.language, t.tid));
+            for (const Track &t : plan.remove_subs)
+                parts.push_back(std::format("{} {} (id {})", t.codec, t.language, t.tid));
             removed_parts.push_back("subs: " + join(parts, ", "));
         }
         if (plan.clear_title) removed_parts.push_back(std::format("container title \"{}\"", fa.title));
@@ -392,7 +395,8 @@ std::vector<FileResult> run_process(const std::vector<FileAnalysis> &analyses, c
                     int percent = 0;
                     const auto [end_of_number, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), percent);
                     const bool spaced = view.size() > 13 && rest.size() < view.size() - 13;
-                    if (spaced && ec == std::errc() && end_of_number != rest.data() + rest.size() && *end_of_number == '%') {
+                    if (spaced && ec == std::errc() && end_of_number != rest.data() + rest.size() &&
+                        *end_of_number == '%') {
                         file_progress(percent, name);
                         continue;
                     }
@@ -425,7 +429,8 @@ std::vector<FileResult> run_process(const std::vector<FileAnalysis> &analyses, c
         }
 
         if (ran->exited && ran->code == 2) {
-            const std::string detail = "mkvmerge error: " + (errors.empty() ? std::string("unknown error") : join(errors, " | "));
+            const std::string detail =
+                "mkvmerge error: " + (errors.empty() ? std::string("unknown error") : join(errors, " | "));
             log(std::format("ERROR {}: {}", name, detail));
             std::remove(out_path.c_str());
             results.push_back({fa.path, "error", detail});
@@ -445,11 +450,10 @@ std::vector<FileResult> run_process(const std::vector<FileAnalysis> &analyses, c
             results.push_back({fa.path, "verify-failed", detail});
         } else {
             const std::size_t n_removed = plan.remove_audio.size() + plan.remove_subs.size();
-            results.push_back(
-                {fa.path, "success",
-                 std::format("removed {} track(s) [{}], kept {} audio / {} subs{}, verified OK{} -> {}", n_removed,
-                             removed_desc, plan.keep_audio.size(), plan.keep_subs.size(),
-                             plan.clear_title ? ", title cleared" : "", warn, py::basename(out_path))});
+            results.push_back({fa.path, "success",
+                               std::format("removed {} track(s) [{}], kept {} audio / {} subs{}, verified OK{} -> {}",
+                                           n_removed, removed_desc, plan.keep_audio.size(), plan.keep_subs.size(),
+                                           plan.clear_title ? ", title cleared" : "", warn, py::basename(out_path))});
             log(std::format("OK    {}: verified{}", name, warn));
         }
         progress();

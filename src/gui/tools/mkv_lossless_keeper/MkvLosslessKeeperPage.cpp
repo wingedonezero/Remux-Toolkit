@@ -63,7 +63,8 @@ class DropTree : public QTreeWidget {
     }
     void dropEvent(QDropEvent *e) override {
         std::vector<std::string> dropped;
-        for (const QUrl &url : e->mimeData()->urls()) dropped.push_back(QFile::encodeName(url.toLocalFile()).toStdString());
+        for (const QUrl &url : e->mimeData()->urls())
+            dropped.push_back(QFile::encodeName(url.toLocalFile()).toStdString());
         QStringList paths;
         for (const std::string &path : keeper::mkv_files(dropped)) paths.append(QFile::decodeName(path.c_str()));
         if (!paths.isEmpty() && onFiles) onFiles(paths);
@@ -72,8 +73,9 @@ class DropTree : public QTreeWidget {
 };
 
 QString audioTip(std::string_view key) {
-    if (key == "dts_core") return QStringLiteral("Remove plain DTS tracks (the lossy core, DTS-ES, DTS 96/24).\n"
-            "DTS-HD Master Audio is lossless and is never matched by this.");
+    if (key == "dts_core")
+        return QStringLiteral("Remove plain DTS tracks (the lossy core, DTS-ES, DTS 96/24).\n"
+                              "DTS-HD Master Audio is lossless and is never matched by this.");
     if (key == "dts_hra") return QStringLiteral("Remove DTS-HD High Resolution and DTS Express tracks (both lossy).");
     if (key == "ac3") return QStringLiteral("Remove AC-3 (Dolby Digital) tracks.");
     if (key == "eac3") return QStringLiteral("Remove E-AC-3 (Dolby Digital Plus) tracks, Atmos-in-E-AC-3 included.");
@@ -150,15 +152,17 @@ MkvLosslessKeeperPage::MkvLosslessKeeperPage(const ToolContext &context, QWidget
     }
     auto *lossless = new QLabel(qs(keeper::kLosslessLabel));
     lossless->setStyleSheet(QStringLiteral("color: green;"));
-    lossless->setToolTip(QStringLiteral("These, WavPack, and any codec this tool does not know are never removed for their codec.\n"
-            "Only \"Keep only languages\" can leave one out. A file is skipped rather than left with no audio."));
+    lossless->setToolTip(QStringLiteral(
+        "These, WavPack, and any codec this tool does not know are never removed for their codec.\n"
+        "Only \"Keep only languages\" can leave one out. A file is skipped rather than left with no audio."));
     col2->addWidget(lossless);
     auto *audioLangRow = new QHBoxLayout;
     audioLangRow->addWidget(new QLabel(QStringLiteral("Keep only languages:")));
     audioLangs_ = new QLineEdit;
     audioLangs_->setPlaceholderText(QStringLiteral("blank = keep all  •  e.g. eng, jpn"));
-    audioLangs_->setToolTip(QStringLiteral("Comma/space-separated language codes (eng, jpn, spa… or en, ja, es).\n"
-                                           "Leave blank to keep all languages. Applies to ALL audio, lossless included."));
+    audioLangs_->setToolTip(
+        QStringLiteral("Comma/space-separated language codes (eng, jpn, spa… or en, ja, es).\n"
+                       "Leave blank to keep all languages. Applies to ALL audio, lossless included."));
     connect(audioLangs_, &QLineEdit::textChanged, this, refresh);
     audioLangRow->addWidget(audioLangs_, 1);
     audioLayout->addLayout(audioLangRow);
@@ -195,8 +199,9 @@ MkvLosslessKeeperPage::MkvLosslessKeeperPage(const ToolContext &context, QWidget
     subsLayout->addLayout(subLangRow);
     keepUnd_ = new QCheckBox(QStringLiteral("Language filters keep untagged (und) tracks"));
     keepUnd_->setChecked(true);
-    keepUnd_->setToolTip(QStringLiteral("When a language keep-list is set, tracks with no language tag (und) are\n"
-                                        "kept anyway. Uncheck to remove untagged tracks too. Applies to audio and subs."));
+    keepUnd_->setToolTip(
+        QStringLiteral("When a language keep-list is set, tracks with no language tag (und) are\n"
+                       "kept anyway. Uncheck to remove untagged tracks too. Applies to audio and subs."));
     connect(keepUnd_, &QCheckBox::checkStateChanged, this, refresh);
     subsLayout->addWidget(keepUnd_);
     filtersRow->addWidget(subs, 2);
@@ -206,8 +211,9 @@ MkvLosslessKeeperPage::MkvLosslessKeeperPage(const ToolContext &context, QWidget
     clearTitle_ = new QCheckBox(
         QStringLiteral("Clear container title (MakeMKV's \"Disc 1 Title X\" — players then show the filename)"));
     clearTitle_->setChecked(true);
-    clearTitle_->setToolTip(QStringLiteral("Blanks the MKV segment title via mkvmerge --title \"\" in the same pass\n"
-                                           "as track removal. Files whose only change is the title still get processed."));
+    clearTitle_->setToolTip(
+        QStringLiteral("Blanks the MKV segment title via mkvmerge --title \"\" in the same pass\n"
+                       "as track removal. Files whose only change is the title still get processed."));
     connect(clearTitle_, &QCheckBox::checkStateChanged, this, refresh);
     titleRow->addWidget(clearTitle_);
     titleRow->addStretch(1);
@@ -228,14 +234,17 @@ MkvLosslessKeeperPage::MkvLosslessKeeperPage(const ToolContext &context, QWidget
     clear_ = new QPushButton(QStringLiteral("Clear List"));
     connect(clear_, &QPushButton::clicked, this, [this] { clearAll(); });
     add_->setToolTip(QStringLiteral("Choose .mkv files to add. Files and folders can also be dragged onto the list."));
-    analyze_->setToolTip(QStringLiteral("Read every file's tracks (mkvmerge -J) and show what the filters below would do to each.\n"
-            "Nothing is written."));
-    process_->setToolTip(QStringLiteral("For every analyzed file with something to change: write a copy beside it as \"Name (1).mkv\"\n"
-            "without the removed tracks, then read the copy back and check it against the plan.\n"
-            "The source file is never changed or deleted."));
+    analyze_->setToolTip(
+        QStringLiteral("Read every file's tracks (mkvmerge -J) and show what the filters below would do to each.\n"
+                       "Nothing is written."));
+    process_->setToolTip(
+        QStringLiteral("For every analyzed file with something to change: write a copy beside it as \"Name (1).mkv\"\n"
+                       "without the removed tracks, then read the copy back and check it against the plan.\n"
+                       "The source file is never changed or deleted."));
     clear_->setToolTip(QStringLiteral("Empty the list and the log. Nothing on disk is changed."));
-    tree_->setToolTip(QStringLiteral("Each file and its tracks. Action shows what will happen: keep or REMOVE per track,\n"
-            "or why the whole file is skipped. It updates as the filters change."));
+    tree_->setToolTip(
+        QStringLiteral("Each file and its tracks. Action shows what will happen: keep or REMOVE per track,\n"
+                       "or why the whole file is skipped. It updates as the filters change."));
     for (QPushButton *b : {add_, analyze_, process_, clear_}) buttons->addWidget(b);
     buttons->addStretch(1);
     layout->addLayout(buttons);
@@ -301,7 +310,8 @@ void MkvLosslessKeeperPage::addFiles(const QStringList &paths) {
         if (std::find(files_.begin(), files_.end(), path) != files_.end()) continue;
         files_.push_back(path);
         added++;
-        auto *item = new QTreeWidgetItem({qs(rtk::py::basename(path)), QString(), QString(), QStringLiteral("not analyzed")});
+        auto *item =
+            new QTreeWidgetItem({qs(rtk::py::basename(path)), QString(), QString(), QStringLiteral("not analyzed")});
         item->setToolTip(0, qs(path));
         tree_->addTopLevelItem(item);
     }
@@ -320,7 +330,8 @@ void MkvLosslessKeeperPage::clearAll() {
 
 void MkvLosslessKeeperPage::startAnalyze() {
     if (files_.empty()) {
-        QMessageBox::information(this, QStringLiteral("Nothing to do"), QStringLiteral("Add or drop some MKV files first."));
+        QMessageBox::information(this, QStringLiteral("Nothing to do"),
+                                 QStringLiteral("Add or drop some MKV files first."));
         return;
     }
     if (worker_.running()) return;
@@ -333,9 +344,11 @@ void MkvLosslessKeeperPage::startAnalyze() {
             for (std::size_t i = 0; i < files.size() && !cancel.load(); i++) {
                 keeper::FileAnalysis fa = keeper::analyze_file(files[i], &cancel);
                 post([this, fa = std::move(fa), i, total = files.size()] {
-                    const QString what =
-                        fa.error.empty() ? QStringLiteral("%1 video, %2 audio, %3 subs").arg(fa.n_video).arg(fa.audio.size()).arg(fa.subs.size())
-                                         : QStringLiteral("ERROR %1").arg(qs(fa.error));
+                    const QString what = fa.error.empty() ? QStringLiteral("%1 video, %2 audio, %3 subs")
+                                                                .arg(fa.n_video)
+                                                                .arg(fa.audio.size())
+                                                                .arg(fa.subs.size())
+                                                          : QStringLiteral("ERROR %1").arg(qs(fa.error));
                     log_->append(QStringLiteral("ANALYZED %1: %2").arg(qs(rtk::py::basename(fa.path)), what));
                     analyses_[fa.path] = fa;
                     onProgress(i + 1, total);
@@ -355,7 +368,8 @@ void MkvLosslessKeeperPage::refreshTree() {
     for (const std::string &path : files_) {
         const auto found = analyses_.find(path);
         if (found == analyses_.end()) {
-            auto *item = new QTreeWidgetItem({qs(rtk::py::basename(path)), QString(), QString(), QStringLiteral("not analyzed")});
+            auto *item = new QTreeWidgetItem(
+                {qs(rtk::py::basename(path)), QString(), QString(), QStringLiteral("not analyzed")});
             item->setToolTip(0, qs(path));
             tree_->addTopLevelItem(item);
             continue;
@@ -401,7 +415,8 @@ void MkvLosslessKeeperPage::refreshTree() {
 
 void MkvLosslessKeeperPage::startProcess() {
     if (analyses_.empty()) {
-        QMessageBox::information(this, QStringLiteral("Analyze first"), QStringLiteral("Run Analyze before processing."));
+        QMessageBox::information(this, QStringLiteral("Analyze first"),
+                                 QStringLiteral("Run Analyze before processing."));
         return;
     }
     const keeper::Filters f = filters();
@@ -451,10 +466,14 @@ void MkvLosslessKeeperPage::processDone(const std::vector<keeper::FileResult> &r
     const QString rule(70, QLatin1Char('='));
     log_->append(QString());
     log_->append(rule);
-    log_->append(QStringLiteral("SUMMARY: %1 succeeded, %2 skipped, %3 failed").arg(ok.size()).arg(skipped.size()).arg(failed.size()));
+    log_->append(QStringLiteral("SUMMARY: %1 succeeded, %2 skipped, %3 failed")
+                     .arg(ok.size())
+                     .arg(skipped.size())
+                     .arg(failed.size()));
     const auto list = [this](const char *label, const std::vector<const keeper::FileResult *> &group) {
         for (const keeper::FileResult *r : group)
-            log_->append(QStringLiteral("  %1 %2: %3").arg(QString::fromLatin1(label), qs(rtk::py::basename(r->path)), qs(r->detail)));
+            log_->append(QStringLiteral("  %1 %2: %3")
+                             .arg(QString::fromLatin1(label), qs(rtk::py::basename(r->path)), qs(r->detail)));
     };
     list("OK     ", ok);
     list("SKIPPED", skipped);
@@ -467,7 +486,8 @@ void MkvLosslessKeeperPage::processDone(const std::vector<keeper::FileResult> &r
         QMessageBox::warning(this, QStringLiteral("Finished with problems"),
                              message + QStringLiteral("\n\nSee the log for details."));
     else
-        QMessageBox::information(this, QStringLiteral("Finished"), message + QStringLiteral("\n\nAll outputs verified."));
+        QMessageBox::information(this, QStringLiteral("Finished"),
+                                 message + QStringLiteral("\n\nAll outputs verified."));
     status_->setText(
         QStringLiteral("Done — %1 ok, %2 skipped, %3 failed.").arg(ok.size()).arg(skipped.size()).arg(failed.size()));
 }

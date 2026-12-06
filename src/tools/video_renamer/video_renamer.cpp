@@ -11,18 +11,18 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <tuple>
 #include <variant>
-#include <thread>
 
 #include <json.hpp>
 
+#include "base/process.h"
 #include "base/pyos.h"
 #include "base/pytext.h"
 #include "base/shared_block.h"
 #include "media/chromaprint.h"
 #include "media/gpu_worker.h"
-#include "base/process.h"
 #include "media/tools.h"
 #include "tools/video_renamer/features.h"
 #include "tools/video_renamer/media_io.h"
@@ -51,8 +51,8 @@ constexpr std::size_t kChunkSamples = static_cast<std::size_t>(kChunkSeconds * k
 
 // Runs work(i) for every i below count on up to `workers` threads, and calls
 // done(i) on the calling thread as each one ends.
-void parallel_for(std::size_t count, int workers, const std::atomic<bool> *cancel, const std::function<void(std::size_t)> &work,
-                  const std::function<void(std::size_t)> &done) {
+void parallel_for(std::size_t count, int workers, const std::atomic<bool> *cancel,
+                  const std::function<void(std::size_t)> &work, const std::function<void(std::size_t)> &done) {
     std::mutex mutex;
     std::condition_variable changed;
     std::vector<std::size_t> finished;
@@ -110,7 +110,8 @@ class Cache {
     std::map<std::string, std::optional<double>> durations;
     // each kept with what it was made with (the stream, the algorithm, where the stretch starts)
     std::map<std::tuple<std::string, std::int64_t, int>, ChromaprintFingerprint> chromaprint;
-    std::map<std::tuple<std::string, std::int64_t, int, int>, std::optional<PeakFingerprint>> peaks; // ..., kind, start percent
+    std::map<std::tuple<std::string, std::int64_t, int, int>, std::optional<PeakFingerprint>>
+        peaks; // ..., kind, start percent
     std::map<std::tuple<std::string, std::int64_t, int>, std::optional<std::vector<float>>> mfcc;
     std::map<std::pair<std::string, int>, std::optional<std::vector<PictureHash>>> pictures;
     std::map<std::string, std::vector<double>> scenes;
@@ -162,7 +163,8 @@ std::vector<std::string> video_files(const std::string &folder) {
         const py::Listing listing = py::listdir_walk(dir);
         for (const std::string &name : listing.files) {
             const std::string ext = py::splitext(name).second;
-            if (std::find(extensions.begin(), extensions.end(), ext) != extensions.end()) out.push_back(py::join(dir, name));
+            if (std::find(extensions.begin(), extensions.end(), ext) != extensions.end())
+                out.push_back(py::join(dir, name));
         }
         for (const std::string &name : listing.dirs) {
             const std::string path = py::join(dir, name);
@@ -195,7 +197,8 @@ RenameOutcome rename_files(const std::vector<std::pair<std::string, std::string>
             continue;
         }
         if (std::rename(from.c_str(), to.c_str()) != 0) {
-            outcome.errors.push_back(std::format("Error renaming {}: {}", py::basename(from), py::oserror_text(errno, from)));
+            outcome.errors.push_back(
+                std::format("Error renaming {}: {}", py::basename(from), py::oserror_text(errno, from)));
             continue;
         }
         outcome.renamed++;
@@ -265,7 +268,8 @@ class Correlator {
         }
         std::memcpy(ref_block_->bytes().data(), ref, bytes);
         std::memcpy(tgt_block_->bytes().data(), tgt, bytes);
-        const nlohmann::json request = {{"pairs", pairs}, {"length", kChunkSamples}, {"ref", ref_block_->path()}, {"tgt", tgt_block_->path()}};
+        const nlohmann::json request = {
+            {"pairs", pairs}, {"length", kChunkSamples}, {"ref", ref_block_->path()}, {"tgt", tgt_block_->path()}};
         const auto reply = session_->ask(request.dump());
         if (!reply) return std::unexpected(reply.error());
         const nlohmann::json answer = nlohmann::json::parse(*reply, nullptr, false);
@@ -315,14 +319,17 @@ double compare_chromaprint(const ChromaprintFingerprint &ref, const ChromaprintF
     const auto chunk_len = static_cast<std::size_t>(60 * rate);
     const std::size_t step = std::max<std::size_t>(static_cast<std::size_t>(15 * rate), 1);
     // the chunks of each start every `step` items, as long as a whole one fits
-    const auto chunks = [&](std::size_t size) { return size + 1 > chunk_len ? (size - chunk_len) / step + 1 : std::size_t{0}; };
+    const auto chunks = [&](std::size_t size) {
+        return size + 1 > chunk_len ? (size - chunk_len) / step + 1 : std::size_t{0};
+    };
     const std::size_t pairs = std::min(chunks(a.size()), chunks(b.size()));
     if (pairs == 0) return 0.0;
     double sum = 0;
     for (std::size_t p = 0; p < pairs; p++) {
         if (chunk_len == 0) continue; // a chunk of nothing is alike in nothing
         std::uint64_t matches = 0;
-        for (std::size_t i = 0; i < chunk_len; i++) matches += static_cast<std::uint64_t>(32 - std::popcount(a[p * step + i] ^ b[p * step + i]));
+        for (std::size_t i = 0; i < chunk_len; i++)
+            matches += static_cast<std::uint64_t>(32 - std::popcount(a[p * step + i] ^ b[p * step + i]));
         sum += static_cast<double>(matches) / static_cast<double>(chunk_len * 32);
     }
     return sum / static_cast<double>(pairs);
@@ -350,7 +357,8 @@ std::optional<ChromaprintFingerprint> chromaprint_of(const std::string &path, co
 }
 
 // Two minutes of the stream at 22050 Hz, one channel, from that share of the way into the file.
-std::optional<std::vector<float>> feature_audio(const std::string &path, std::int64_t stream, double start, const std::atomic<bool> *cancel) {
+std::optional<std::vector<float>> feature_audio(const std::string &path, std::int64_t stream, double start,
+                                                const std::atomic<bool> *cancel) {
     AudioRequest request;
     request.stream = stream;
     request.sample_rate = kFeatureRate;
@@ -371,7 +379,8 @@ std::optional<PeakFingerprint> peaks_of(const std::string &path, PeakKind kind, 
         if (const auto found = cache.peaks.find(key); found != cache.peaks.end()) return found->second;
     }
     std::optional<PeakFingerprint> fingerprint;
-    if (const auto audio = feature_audio(path, *stream, *duration * (settings.analysis_start_percent / 100.0), cancel); audio && !audio->empty())
+    if (const auto audio = feature_audio(path, *stream, *duration * (settings.analysis_start_percent / 100.0), cancel);
+        audio && !audio->empty())
         fingerprint = peak_fingerprint(*audio, kind);
     if (cancel && cancel->load()) return std::nullopt;
     std::lock_guard lock(cache.mutex);
@@ -379,7 +388,8 @@ std::optional<PeakFingerprint> peaks_of(const std::string &path, PeakKind kind, 
     return fingerprint;
 }
 
-std::optional<std::vector<float>> mfcc_of(const std::string &path, const Settings &settings, Cache &cache, const std::atomic<bool> *cancel) {
+std::optional<std::vector<float>> mfcc_of(const std::string &path, const Settings &settings, Cache &cache,
+                                          const std::atomic<bool> *cancel) {
     const auto stream = pick_audio_stream(cache.streams_of(path, cancel), settings.language);
     if (!stream) return std::nullopt;
     const std::tuple key(path, *stream, settings.analysis_start_percent);
@@ -389,9 +399,11 @@ std::optional<std::vector<float>> mfcc_of(const std::string &path, const Setting
     }
     // a file no longer than the stretch is listened to from its start
     const auto duration = cache.duration_of(path, cancel);
-    const double start = duration && *duration > kFeatureSeconds ? *duration * (settings.analysis_start_percent / 100.0) : 0.0;
+    const double start =
+        duration && *duration > kFeatureSeconds ? *duration * (settings.analysis_start_percent / 100.0) : 0.0;
     std::optional<std::vector<float>> features;
-    if (const auto audio = feature_audio(path, *stream, start, cancel); audio && !audio->empty()) features = mfcc_features(*audio);
+    if (const auto audio = feature_audio(path, *stream, start, cancel); audio && !audio->empty())
+        features = mfcc_features(*audio);
     if (cancel && cancel->load()) return std::nullopt;
     std::lock_guard lock(cache.mutex);
     cache.mfcc[key] = features;
@@ -420,7 +432,8 @@ std::optional<std::vector<PictureHash>> pictures_of(const std::string &path, con
     for (int i = 0; i < kFrames; i++) {
         if (cancel && cancel->load()) return std::nullopt;
         const double at = i == kFrames - 1 ? end : start + step * i; // numpy.linspace(start, end, 25)
-        if (const auto frame = extract_frame(path, at, cancel)) hashes.push_back(picture_hash(frame->rgb, frame->width, frame->height));
+        if (const auto frame = extract_frame(path, at, cancel))
+            hashes.push_back(picture_hash(frame->rgb, frame->width, frame->height));
     }
     std::optional<std::vector<PictureHash>> result;
     if (hashes.size() > 10) result = std::move(hashes);
@@ -447,7 +460,8 @@ std::vector<double> scenes_of(const std::string &path, Cache &cache, const std::
                                      "stream=width,height,avg_frame_rate,r_frame_rate", "-of", "json", path},
                                     probe);
     const nlohmann::json info = nlohmann::json::parse(described, nullptr, false);
-    if (!probed || !probed->ok() || !info.is_object() || !info.contains("streams") || info["streams"].empty()) return {};
+    if (!probed || !probed->ok() || !info.is_object() || !info.contains("streams") || info["streams"].empty())
+        return {};
     const nlohmann::json &stream = info["streams"][0];
     const int width = stream.value("width", 0), height = stream.value("height", 0);
     std::int64_t fps_num = 0, fps_den = 0;
@@ -480,8 +494,8 @@ std::vector<double> scenes_of(const std::string &path, Cache &cache, const std::
             }
         }
     };
-    const auto decoded = run_process({*ffmpeg, "-nostdin", "-v", "error", "-noautorotate", "-i", path, "-map", "0:v:0", "-f", "rawvideo",
-                                      "-pix_fmt", "bgr24", "-fps_mode", "passthrough", "-"},
+    const auto decoded = run_process({*ffmpeg, "-nostdin", "-v", "error", "-noautorotate", "-i", path, "-map", "0:v:0",
+                                      "-f", "rawvideo", "-pix_fmt", "bgr24", "-fps_mode", "passthrough", "-"},
                                      decode);
     if (!decoded || (cancel && cancel->load())) return {};
     std::vector<double> durations = detector.scene_durations(fps_num, fps_den);
@@ -524,7 +538,8 @@ void run_correlation(const Run &run) {
             const auto audio = correlation_audio(run.references[i], run.settings, run.cache, run.cancel);
             if (!audio || audio->empty()) return;
             Template made;
-            made.times = correlation_chunk_times(static_cast<double>(audio->size()) / static_cast<double>(kCorrelationRate));
+            made.times =
+                correlation_chunk_times(static_cast<double>(audio->size()) / static_cast<double>(kCorrelationRate));
             if (made.times.empty()) return;
             made.chunks = chunks_at(*audio, made.times, made.count);
             templates[i] = std::move(made);
@@ -569,7 +584,8 @@ void run_correlation(const Run &run) {
             if (compared->first > best_score) {
                 best_score = compared->first;
                 best = r;
-                best_info = std::format("Delay={:.0f}ms, {} avg score", compared->second, percent1(static_cast<double>(compared->first)));
+                best_info = std::format("Delay={:.0f}ms, {} avg score", compared->second,
+                                        percent1(static_cast<double>(compared->first)));
             }
         }
         if (run.stopped()) break;
@@ -587,7 +603,8 @@ void run_correlation(const Run &run) {
 }
 
 // What a mode keeps of one file, and how two of them compare.
-using Fingerprint = std::variant<ChromaprintFingerprint, PeakFingerprint, std::vector<float>, std::vector<PictureHash>, std::vector<double>>;
+using Fingerprint = std::variant<ChromaprintFingerprint, PeakFingerprint, std::vector<float>, std::vector<PictureHash>,
+                                 std::vector<double>>;
 
 struct Compared {
     double score = 0;
@@ -598,7 +615,8 @@ struct Compared {
 //   failed: what a pair says when one of the two has none (a mode without one leaves such a remux file unmatched).
 void run_fingerprints(const Run &run, const std::string &analysing, int analysing_share,
                       const std::function<std::optional<Fingerprint>(const std::string &)> &make,
-                      const std::function<Compared(const Fingerprint &, const Fingerprint &)> &compare, const std::string &failed) {
+                      const std::function<Compared(const Fingerprint &, const Fingerprint &)> &compare,
+                      const std::string &failed) {
     const std::size_t n_refs = run.references.size(), n_remux = run.remuxes.size(), total = n_refs + n_remux;
     std::vector<std::optional<Fingerprint>> fps(total);
     std::size_t done = 0;
@@ -614,7 +632,8 @@ void run_fingerprints(const Run &run, const std::string &analysing, int analysin
     run.progress(failed.empty() ? "Comparing fingerprints..." : "Comparing pairs...", analysing_share);
 
     std::vector<bool> used(n_refs, false);
-    const bool any_ref = std::any_of(fps.begin(), fps.begin() + static_cast<std::ptrdiff_t>(n_refs), [](const auto &f) { return f.has_value(); });
+    const bool any_ref = std::any_of(fps.begin(), fps.begin() + static_cast<std::ptrdiff_t>(n_refs),
+                                     [](const auto &f) { return f.has_value(); });
     std::vector<std::size_t> without;
     for (std::size_t m = 0; m < n_remux; m++) {
         if (failed.empty() && (!fps[n_refs + m] || !any_ref)) {
@@ -630,7 +649,8 @@ void run_fingerprints(const Run &run, const std::string &analysing, int analysin
                 list.push_back({{run.references[r], 0.0, failed}, r});
             }
         }
-        std::stable_sort(list.begin(), list.end(), [](const auto &a, const auto &b) { return a.first.score > b.first.score; });
+        std::stable_sort(list.begin(), list.end(),
+                         [](const auto &a, const auto &b) { return a.first.score > b.first.score; });
         if (!list.empty() && list.front().first.score >= run.settings.threshold) used[list.front().second] = true;
         std::vector<Match> sorted;
         for (auto &entry : list) sorted.push_back(std::move(entry.first));
@@ -643,8 +663,8 @@ void run_fingerprints(const Run &run, const std::string &analysing, int analysin
 
 } // namespace
 
-void run_matching(const std::vector<std::string> &references, const std::vector<std::string> &remuxes, const Settings &given,
-                  Cache &cache, const Events &events, const std::atomic<bool> *cancel) {
+void run_matching(const std::vector<std::string> &references, const std::vector<std::string> &remuxes,
+                  const Settings &given, Cache &cache, const Events &events, const std::atomic<bool> *cancel) {
     Settings settings = given;
     settings.language = py::lower(settings.language);
     settings.num_workers = std::max(settings.num_workers, 1);
@@ -663,31 +683,39 @@ void run_matching(const std::vector<std::string> &references, const std::vector<
         run_correlation(run);
     } else if (mode->id == "chromaprint") {
         run_fingerprints(
-            run, "Analyzing files", 50, [&](const std::string &path) { return as(chromaprint_of(path, settings, cache, cancel)); },
+            run, "Analyzing files", 50,
+            [&](const std::string &path) { return as(chromaprint_of(path, settings, cache, cancel)); },
             [](const Fingerprint &a, const Fingerprint &b) {
-                return Compared{compare_chromaprint(std::get<ChromaprintFingerprint>(a), std::get<ChromaprintFingerprint>(b)), "offset=0.00s"};
+                return Compared{
+                    compare_chromaprint(std::get<ChromaprintFingerprint>(a), std::get<ChromaprintFingerprint>(b)),
+                    "offset=0.00s"};
             },
             "");
     } else if (mode->id == "peak_matcher" || mode->id == "invariant_matcher") {
         const PeakKind kind = mode->id == "peak_matcher" ? PeakKind::Peak : PeakKind::Invariant;
         run_fingerprints(
-            run, "Analyzing files", 50, [&](const std::string &path) { return as(peaks_of(path, kind, settings, cache, cancel)); },
+            run, "Analyzing files", 50,
+            [&](const std::string &path) { return as(peaks_of(path, kind, settings, cache, cancel)); },
             [](const Fingerprint &a, const Fingerprint &b) {
                 return Compared{compare_peaks(std::get<PeakFingerprint>(a), std::get<PeakFingerprint>(b)), ""};
             },
             "");
     } else if (mode->id == "mfcc") {
         run_fingerprints(
-            run, "Analyzing files", 90, [&](const std::string &path) { return as(mfcc_of(path, settings, cache, cancel)); },
+            run, "Analyzing files", 90,
+            [&](const std::string &path) { return as(mfcc_of(path, settings, cache, cancel)); },
             [](const Fingerprint &a, const Fingerprint &b) {
-                return Compared{cosine_similarity(std::get<std::vector<float>>(a), std::get<std::vector<float>>(b)), "MFCC similarity"};
+                return Compared{cosine_similarity(std::get<std::vector<float>>(a), std::get<std::vector<float>>(b)),
+                                "MFCC similarity"};
             },
             "Failed to extract MFCC features");
     } else if (mode->id == "phash") {
         run_fingerprints(
-            run, "Analyzing files", 90, [&](const std::string &path) { return as(pictures_of(path, settings, cache, cancel)); },
+            run, "Analyzing files", 90,
+            [&](const std::string &path) { return as(pictures_of(path, settings, cache, cancel)); },
             [](const Fingerprint &a, const Fingerprint &b) {
-                const auto [score, offset] = compare_picture_hashes(std::get<std::vector<PictureHash>>(a), std::get<std::vector<PictureHash>>(b));
+                const auto [score, offset] = compare_picture_hashes(std::get<std::vector<PictureHash>>(a),
+                                                                    std::get<std::vector<PictureHash>>(b));
                 return Compared{score, std::format("Video pHash, offset={}", offset)};
             },
             "Failed to extract video frames");
@@ -700,7 +728,8 @@ void run_matching(const std::vector<std::string> &references, const std::vector<
                 return Fingerprint(std::move(scenes));
             },
             [](const Fingerprint &a, const Fingerprint &b) {
-                return Compared{compare_scenes(std::get<std::vector<double>>(a), std::get<std::vector<double>>(b)), "Scene pattern matching"};
+                return Compared{compare_scenes(std::get<std::vector<double>>(a), std::get<std::vector<double>>(b)),
+                                "Scene pattern matching"};
             },
             "Failed to detect scenes");
     }

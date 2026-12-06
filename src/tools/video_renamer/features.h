@@ -57,7 +57,8 @@ PictureHash picture_hash(std::span<const std::uint8_t> rgb, int width, int heigh
 std::pair<double, int> compare_picture_hashes(const std::vector<PictureHash> &a, const std::vector<PictureHash> &b);
 
 // Pillow's image.convert("L").resize((out_width, out_height), LANCZOS), for the tests.
-std::vector<std::uint8_t> grey_resized(std::span<const std::uint8_t> rgb, int width, int height, int out_width, int out_height);
+std::vector<std::uint8_t> grey_resized(std::span<const std::uint8_t> rgb, int width, int height, int out_width,
+                                       int out_height);
 
 } // namespace rtk::video_renamer
 

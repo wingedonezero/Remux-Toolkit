@@ -21,15 +21,15 @@
 namespace rtk::tmm_cleaner {
 
 struct Options {
-    bool recurse = true;     // sub-folders too (TV seasons)
-    bool del_images = true;  // .jpg .jpeg .png .tbn .webp .gif .bmp
-    bool del_nfo = true;     // .nfo
-    bool del_subs = false;   // .srt .sub .ass .ssa .idx .vtt .smi
+    bool recurse = true;    // sub-folders too (TV seasons)
+    bool del_images = true; // .jpg .jpeg .png .tbn .webp .gif .bmp
+    bool del_nfo = true;    // .nfo
+    bool del_subs = false;  // .srt .sub .ass .ssa .idx .vtt .smi
 };
 
 struct Entry {
-    std::string path;    // the file
-    std::string rel;     // its path from the scanned folder
+    std::string path; // the file
+    std::string rel;  // its path from the scanned folder
     std::uint64_t size = 0;
     std::string reason;  // "artwork", "nfo", "subtitle"
     bool checked = true; // checked: it will be deleted

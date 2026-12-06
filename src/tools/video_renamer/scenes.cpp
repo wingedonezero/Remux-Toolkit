@@ -49,9 +49,11 @@ Taps taps(int in_size, int out_size) {
 
 } // namespace
 
-std::vector<std::uint8_t> cv_resize_linear(std::span<const std::uint8_t> bgr, int width, int height, int out_width, int out_height) {
+std::vector<std::uint8_t> cv_resize_linear(std::span<const std::uint8_t> bgr, int width, int height, int out_width,
+                                           int out_height) {
     const Taps across = taps(width, out_width), down = taps(height, out_height);
-    const auto w = static_cast<std::size_t>(width), ow = static_cast<std::size_t>(out_width), oh = static_cast<std::size_t>(out_height);
+    const auto w = static_cast<std::size_t>(width), ow = static_cast<std::size_t>(out_width),
+               oh = static_cast<std::size_t>(out_height);
     std::vector<std::uint8_t> out(ow * oh * 3);
     // a source row brought to the output's width, its values 2048 times too large
     const auto row = [&](int sy, std::vector<int> &into) {
@@ -81,7 +83,8 @@ std::vector<std::uint8_t> cv_resize_linear(std::span<const std::uint8_t> bgr, in
         }
         const int b0 = down.weight[dy][0], b1 = down.weight[dy][1];
         for (std::size_t i = 0; i < ow * 3; i++)
-            out[dy * ow * 3 + i] = static_cast<std::uint8_t>((((b0 * (upper[i] >> 4)) >> 16) + ((b1 * (lower[i] >> 4)) >> 16) + 2) >> 2);
+            out[dy * ow * 3 + i] =
+                static_cast<std::uint8_t>((((b0 * (upper[i] >> 4)) >> 16) + ((b1 * (lower[i] >> 4)) >> 16) + 2) >> 2);
     }
     return out;
 }
@@ -129,14 +132,16 @@ SceneDetector::SceneDetector(int width, int height, double threshold, int min_sc
 
 void SceneDetector::feed(std::span<const std::uint8_t> bgr) {
     const bool resize = small_width_ != width_ || small_height_ != height_;
-    const std::vector<std::uint8_t> hsv = resize ? cv_bgr_to_hsv(cv_resize_linear(bgr, width_, height_, small_width_, small_height_))
-                                                 : cv_bgr_to_hsv(bgr);
+    const std::vector<std::uint8_t> hsv =
+        resize ? cv_bgr_to_hsv(cv_resize_linear(bgr, width_, height_, small_width_, small_height_))
+               : cv_bgr_to_hsv(bgr);
     const std::size_t frame = frames_++;
     double score = 0.0;
     if (!previous_.empty()) {
         std::array<std::uint64_t, 3> sums{};
         for (std::size_t i = 0; i < hsv.size(); i++)
-            sums[i % 3] += static_cast<std::uint64_t>(std::abs(static_cast<int>(hsv[i]) - static_cast<int>(previous_[i])));
+            sums[i % 3] +=
+                static_cast<std::uint64_t>(std::abs(static_cast<int>(hsv[i]) - static_cast<int>(previous_[i])));
         const double pixels = static_cast<double>(small_width_) * static_cast<double>(small_height_);
         // hue, saturation and brightness count the same; edges not at all
         score = (((0.0 + static_cast<double>(sums[0]) / pixels * 1.0) + static_cast<double>(sums[1]) / pixels * 1.0) +

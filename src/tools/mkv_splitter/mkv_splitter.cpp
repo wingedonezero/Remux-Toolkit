@@ -210,7 +210,8 @@ Result<MkvInfo> info_from(std::string_view mkvmerge_json, std::string_view chapt
         return in.is_object() && found != in.end() && found->is_object() ? *found : json::object();
     };
     const json props = object(object(data, "container"), "properties");
-    if (const auto d = props.find("duration"); d != props.end() && d->is_number_integer()) info.duration_ns = d->get<std::int64_t>();
+    if (const auto d = props.find("duration"); d != props.end() && d->is_number_integer())
+        info.duration_ns = d->get<std::int64_t>();
     if (const auto tracks = data.find("tracks"); data.is_object() && tracks != data.end() && tracks->is_array())
         for (const json &t : *tracks) {
             if (!t.is_object()) continue;
@@ -218,7 +219,8 @@ Result<MkvInfo> info_from(std::string_view mkvmerge_json, std::string_view chapt
             const auto text = [](const json &in, const char *key, std::string &into) {
                 if (const auto f = in.find(key); f != in.end() && f->is_string()) into = f->get<std::string>();
             };
-            if (const auto id = t.find("id"); id != t.end() && id->is_number_integer()) track.id = id->get<std::int64_t>();
+            if (const auto id = t.find("id"); id != t.end() && id->is_number_integer())
+                track.id = id->get<std::int64_t>();
             text(t, "type", track.type);
             text(t, "codec", track.codec);
             text(object(t, "properties"), "language", track.language);
@@ -256,8 +258,8 @@ Result<std::vector<ChapterRow>> build_chapter_rows(const MkvInfo &info) {
             if (!next) return std::unexpected(next.error());
             end = *next;
         }
-        rows.push_back({static_cast<int>(i + 1), total_seconds(*start) / 60, total_seconds(end - *start) / 60, chapter.title,
-                        format_timestamp(*start)});
+        rows.push_back({static_cast<int>(i + 1), total_seconds(*start) / 60, total_seconds(end - *start) / 60,
+                        chapter.title, format_timestamp(*start)});
     }
     return rows;
 }
@@ -280,8 +282,8 @@ Result<std::pair<std::string, double>> normalize_timestamp(std::string_view give
         const std::string_view min_part = parts[parts.size() - 2];
         const auto two_digits = [](std::string_view t) { return all_digits(t) && t.size() <= 2; };
         const auto hours_in = three ? whole(parts[0]) : std::optional<std::int64_t>(0);
-        if (two_digits(min_part) && two_digits(sec_part) && (!has_frac || (all_digits(frac_part) && frac_part.size() <= 9)) &&
-            (!three || all_digits(parts[0]))) {
+        if (two_digits(min_part) && two_digits(sec_part) &&
+            (!has_frac || (all_digits(frac_part) && frac_part.size() <= 9)) && (!three || all_digits(parts[0]))) {
             if (!hours_in) return stop(std::format("'{}' is not a timestamp. {}", token, kTimestampHelp));
             std::int64_t hours = *hours_in, minutes = *whole(min_part);
             const std::int64_t seconds = *whole(sec_part);
@@ -351,7 +353,8 @@ Result<TimestampList> parse_timestamp_list(std::string_view text) {
 
     TimestampList out;
     std::vector<Parsed> ordered = parsed;
-    std::stable_sort(ordered.begin(), ordered.end(), [](const Parsed &a, const Parsed &b) { return a.seconds < b.seconds; });
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const Parsed &a, const Parsed &b) { return a.seconds < b.seconds; });
     for (std::size_t i = 0; i < parsed.size(); i++)
         if (ordered[i].raw != parsed[i].raw) {
             out.warnings.emplace_back("Timestamps were not in ascending order and have been sorted - mkvmerge consumes "
@@ -476,7 +479,8 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
         }
         std::sort(main_nums.begin(), main_nums.end());
         main_nums.erase(std::unique(main_nums.begin(), main_nums.end()), main_nums.end());
-        log.push_back("Found potential main content chapters: " + join(main_nums, ", ", [](int n) { return std::to_string(n); }));
+        log.push_back("Found potential main content chapters: " +
+                      join(main_nums, ", ", [](int n) { return std::to_string(n); }));
         return true;
     };
     const auto is_main = [&](int num) { return std::binary_search(main_nums.begin(), main_nums.end(), num); };
@@ -486,7 +490,8 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
         if (!(target > 0)) return stop("float division by zero");
         log.emplace_back("\n--- Step 2 (Time-based): Snapping to Chapter Boundaries ---");
         const double total_min = total_seconds(container) / 60;
-        log.push_back(std::format("  Total duration: {} min | Target episode length: {} min", f2(total_min), f2(target)));
+        log.push_back(
+            std::format("  Total duration: {} min | Target episode length: {} min", f2(total_min), f2(target)));
         log.push_back(std::format("  Estimated episodes: {}", f2(total_min / target)));
 
         // Each episode should end as near (previous split + target) as a real
@@ -573,10 +578,11 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
                                           f2(remaining), best->num, f2(min_episode)));
                 break;
             }
-            log.push_back(std::format("  Split {}: ideal at {} min → snapped to Chapter {} start ({} min, {:+.2f} min off). "
-                                      "Episode duration: {} min.",
-                                      split_points.size() + 1, f2(ideal), best->num, f2(best->start_min),
-                                      best->start_min - ideal, f2(best->start_min - prev_split_min)));
+            log.push_back(
+                std::format("  Split {}: ideal at {} min → snapped to Chapter {} start ({} min, {:+.2f} min off). "
+                            "Episode duration: {} min.",
+                            split_points.size() + 1, f2(ideal), best->num, f2(best->start_min), best->start_min - ideal,
+                            f2(best->start_min - prev_split_min)));
             split_points.push_back(best->num);
             prev_split_min = best->start_min;
             prev_num = best->num;
@@ -594,7 +600,8 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
             std::vector<double> durations;
             for (std::size_t k = 0; k + 1 < bounds.size(); k++) durations.push_back(bounds[k + 1] - bounds[k]);
             log.push_back("\n  \U0001F4CA Episode durations: " + join(durations, ", ", f2) + " min");
-            log.push_back(std::format("     Average: {} min (last episode may run long by design)", f2(pystats::mean(durations))));
+            log.push_back(std::format("     Average: {} min (last episode may run long by design)",
+                                      f2(pystats::mean(durations))));
         } else {
             log.emplace_back("  File is not long enough for more than one episode at this target — no splits.");
         }
@@ -618,7 +625,8 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
             const std::string pattern = signature.substr(0, static_cast<std::size_t>(p_len));
             long exact = 1, fuzzy = 0;
             for (long i = p_len; i < length - p_len + 1; i += p_len) {
-                const std::string segment = signature.substr(static_cast<std::size_t>(i), static_cast<std::size_t>(p_len));
+                const std::string segment =
+                    signature.substr(static_cast<std::size_t>(i), static_cast<std::size_t>(p_len));
                 if (segment == pattern) {
                     exact += 1 + fuzzy;
                     fuzzy = 0;
@@ -633,19 +641,21 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
             const double coverage = static_cast<double>(consecutive * p_len) / static_cast<double>(length);
             // at least three quarters covered, and the pattern seen at least twice
             if (coverage >= 0.75 && consecutive >= 2) {
-                if (coverage > best_coverage || (coverage >= best_coverage * 0.95 && pattern.size() > best_pattern.size())) {
+                if (coverage > best_coverage ||
+                    (coverage >= best_coverage * 0.95 && pattern.size() > best_pattern.size())) {
                     best_pattern = pattern;
                     best_coverage = coverage;
-                    log.push_back(std::format("  Candidate pattern: '{}' (length: {}, consecutive matches: {}, coverage: {:.1f}%)",
-                                              pattern, best_pattern.size(), consecutive, coverage * 100));
+                    log.push_back(std::format(
+                        "  Candidate pattern: '{}' (length: {}, consecutive matches: {}, coverage: {:.1f}%)", pattern,
+                        best_pattern.size(), consecutive, coverage * 100));
                     if (coverage >= 0.90 && pattern.size() >= 3) break;
                 }
             }
         }
 
         if (!best_pattern.empty()) {
-            log.push_back(std::format("  ✅ Found repeating pattern: '{}' (length: {}, coverage: {:.1f}%)", best_pattern,
-                                      best_pattern.size(), best_coverage * 100));
+            log.push_back(std::format("  ✅ Found repeating pattern: '{}' (length: {}, coverage: {:.1f}%)",
+                                      best_pattern, best_pattern.size(), best_coverage * 100));
             const auto mains = std::count(best_pattern.begin(), best_pattern.end(), 'L');
             if (mains > 1)
                 log.push_back(std::format("  ℹ️ Pattern contains {} main content chapters. Treating as a single "
@@ -673,7 +683,8 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
             gaps.push_back({py::sum(between), main_nums[i + 1] - 1});
         }
         for (const Gap &gap : gaps)
-            log.push_back(std::format("  Gap ending at chapter {}. Duration: {} min.", gap.end_chapter, f2(gap.duration)));
+            log.push_back(
+                std::format("  Gap ending at chapter {}. Duration: {} min.", gap.end_chapter, f2(gap.duration)));
 
         if (gaps.size() > 1) {
             std::vector<double> durations;
@@ -707,14 +718,16 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
                         (!shortest || ch.duration_min < shortest->duration_min))
                         shortest = &ch;
                 if (!shortest) continue;
-                log.push_back(std::format("  Shortest chapter in gap is Chapter {} ({} min). Splitting before Chapter {}.",
-                                          shortest->num, f2(shortest->duration_min), shortest->num + 1));
+                log.push_back(
+                    std::format("  Shortest chapter in gap is Chapter {} ({} min). Splitting before Chapter {}.",
+                                shortest->num, f2(shortest->duration_min), shortest->num + 1));
                 split_points.push_back(shortest->num + 1);
             }
         } else {
-            log.emplace_back("  Only one main content group found — nothing to split. If this file should contain multiple "
-                             "episodes, try lowering 'Min Content Duration' (episodes chaptered as Part A/Part B may have no "
-                             "single chapter above the threshold).");
+            log.emplace_back(
+                "  Only one main content group found — nothing to split. If this file should contain multiple "
+                "episodes, try lowering 'Min Content Duration' (episodes chaptered as Part A/Part B may have no "
+                "single chapter above the threshold).");
         }
 
     } else if (mode == kRemoveFromEnd) {
@@ -723,11 +736,13 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
         log.push_back(std::format("\n--- Step 2 (Remove from End): Removing last {} chapter(s) ---", to_remove));
         log.push_back(std::format("  Total chapters: {}", total));
         if (to_remove >= total) {
-            log.push_back(std::format("❌ Cannot remove {} chapters from a file with only {} chapters.", to_remove, total));
+            log.push_back(
+                std::format("❌ Cannot remove {} chapters from a file with only {} chapters.", to_remove, total));
             return Analysis{lines(log), {}};
         }
         const int split_before = total - to_remove + 1;
-        log.push_back(std::format("  Splitting before chapter {} to keep chapters 1-{}", split_before, split_before - 1));
+        log.push_back(
+            std::format("  Splitting before chapter {} to keep chapters 1-{}", split_before, split_before - 1));
         split_points.push_back(split_before);
 
     } else if (mode == kManualChapters) {
@@ -737,8 +752,8 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
         log.emplace_back("  key frame at or after the chapter's start time.");
         std::set<int> valid;
         for (const ChapterRow &row : rows) {
-            log.push_back(std::format("  Chapter {:<3} | Start {} | {} min{}{}", row.num, row.start_str, f2(row.duration_min),
-                                      row.title.empty() ? std::string() : "  " + row.title,
+            log.push_back(std::format("  Chapter {:<3} | Start {} | {} min{}{}", row.num, row.start_str,
+                                      f2(row.duration_min), row.title.empty() ? std::string() : "  " + row.title,
                                       row.start_min <= 0 ? "   (starts at 0:00 - mkvmerge never splits here)" : ""));
             if (row.start_min > 0) valid.insert(row.num);
         }
@@ -758,7 +773,8 @@ Result<Analysis> analyze_chapters(const MkvInfo &info, const Params &params) {
         };
         std::vector<Gap> gaps;
         for (std::size_t i = 0; i + 1 < main_nums.size(); i++)
-            if (main_nums[i + 1] - main_nums[i] > 1) gaps.push_back({main_nums[i + 1] - main_nums[i], main_nums[i + 1]});
+            if (main_nums[i + 1] - main_nums[i] > 1)
+                gaps.push_back({main_nums[i + 1] - main_nums[i], main_nums[i + 1]});
         if (static_cast<long>(gaps.size()) < num_episodes - 1) {
             log.push_back(std::format("⚠️ Warning: Found {} gaps, but expected {}.", gaps.size(), num_episodes - 1));
             for (const Gap &gap : gaps) split_points.push_back(gap.start_chapter);
@@ -846,7 +862,9 @@ Result<std::vector<std::string>> shlex_split(std::string_view text) {
 Result<double> parse_target_duration(std::string_view given) {
     const std::string text = py::strip(given);
     if (text.empty()) return stop("Target episode duration is empty. Use mm:ss, e.g. 23:40.");
-    const auto invalid = [&] { return stop(std::format("Invalid target duration '{}'. Use mm:ss, e.g. 23:40.", text)); };
+    const auto invalid = [&] {
+        return stop(std::format("Invalid target duration '{}'. Use mm:ss, e.g. 23:40.", text));
+    };
     // int() and float() also take a sign and spaces around the number
     const auto py_int = [](std::string_view part) -> std::optional<double> {
         const auto value = py::to_float(part);
@@ -860,7 +878,8 @@ Result<double> parse_target_duration(std::string_view given) {
     };
     double minutes = 0;
     if (const std::size_t colon = text.find(':'); colon != std::string::npos) {
-        const auto m = py_int(std::string_view(text).substr(0, colon)), s = py_int(std::string_view(text).substr(colon + 1));
+        const auto m = py_int(std::string_view(text).substr(0, colon)),
+                   s = py_int(std::string_view(text).substr(colon + 1));
         if (!m || !s) return invalid();
         minutes = *m + *s / 60.0;
     } else {
@@ -893,7 +912,8 @@ std::string drop_notes(const std::vector<std::string> &paths, std::string_view m
         notes.emplace_back("This is a folder. Folder input only works in 'Remove Chapters from End' mode.");
     else if (!is_dir && !py::lower_for_compare(path).ends_with(".mkv"))
         notes.push_back(std::format("'{}' is not an .mkv - analysis will probably fail.", name));
-    if (notes.empty()) notes.push_back(std::format("Loaded {}: {}", is_dir ? "folder" : "file", name.empty() ? path : name));
+    if (notes.empty())
+        notes.push_back(std::format("Loaded {}: {}", is_dir ? "folder" : "file", name.empty() ? path : name));
     return lines(notes);
 }
 
@@ -908,7 +928,8 @@ std::vector<std::string> mkv_files_in(const std::string &folder) {
     return out;
 }
 
-Result<std::optional<int>> run_command_line(const std::string &command, const Line &line, const std::atomic<bool> *cancel) {
+Result<std::optional<int>> run_command_line(const std::string &command, const Line &line,
+                                            const std::atomic<bool> *cancel) {
     const auto argv = shlex_split(command);
     if (!argv) return std::unexpected(argv.error());
     if (argv->empty()) return stop("list index out of range");
@@ -946,7 +967,8 @@ Result<std::optional<int>> run_command_line(const std::string &command, const Li
     return std::optional<int>(status->exited ? status->code : -status->signal);
 }
 
-Result<BatchPlan> analyze_batch(const std::vector<std::string> &files, int chapters_to_remove, const std::atomic<bool> *cancel) {
+Result<BatchPlan> analyze_batch(const std::vector<std::string> &files, int chapters_to_remove,
+                                const std::atomic<bool> *cancel) {
     BatchPlan plan;
     std::vector<std::string> log;
     for (const std::string &file : files) {

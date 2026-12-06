@@ -26,10 +26,22 @@ constexpr std::array<std::string_view, 4> kMethods = {kStreamCopy, kFullDecode, 
 
 // The raw format a codec is written out as (ffmpeg's muxer names).
 constexpr std::array<std::pair<std::string_view, std::string_view>, 16> kRawFormats = {{
-    {"truehd", "truehd"}, {"ac3", "ac3"},       {"dts", "dts"},           {"aac", "adts"},
-    {"flac", "flac"},     {"opus", "opus"},     {"vorbis", "ogg"},        {"h264", "h264"},
-    {"hevc", "hevc"},     {"mpeg2video", "mpeg2video"}, {"subrip", "srt"}, {"ass", "ass"},
-    {"dvd_subtitle", "vobsub"}, {"pcm_s16le", "s16le"}, {"pcm_s24le", "s24le"}, {"pcm_s32le", "s32le"},
+    {"truehd", "truehd"},
+    {"ac3", "ac3"},
+    {"dts", "dts"},
+    {"aac", "adts"},
+    {"flac", "flac"},
+    {"opus", "opus"},
+    {"vorbis", "ogg"},
+    {"h264", "h264"},
+    {"hevc", "hevc"},
+    {"mpeg2video", "mpeg2video"},
+    {"subrip", "srt"},
+    {"ass", "ass"},
+    {"dvd_subtitle", "vobsub"},
+    {"pcm_s16le", "s16le"},
+    {"pcm_s24le", "s24le"},
+    {"pcm_s32le", "s32le"},
 }};
 
 std::unexpected<Error> say(std::string text) {
@@ -70,7 +82,8 @@ std::string shown(const std::string &value) {
 }
 
 // The first number after `label` and whitespace on the line: [-+]?\d+(?:\.\d+)?
-std::optional<std::pair<double, std::size_t>> number_after(std::string_view line, std::string_view label, std::size_t from = 0) {
+std::optional<std::pair<double, std::size_t>> number_after(std::string_view line, std::string_view label,
+                                                           std::size_t from = 0) {
     for (std::size_t at = line.find(label, from); at != std::string_view::npos; at = line.find(label, at + 1)) {
         std::size_t i = at + label.size();
         const std::size_t spaces = i;
@@ -120,9 +133,12 @@ Result<std::vector<Stream>> get_stream_info(const std::string &path, const std::
     for (const json &s : *found) {
         if (!s.is_object()) continue;
         Stream stream;
-        if (const auto i = s.find("index"); i != s.end() && i->is_number_integer()) stream.index = i->get<std::int64_t>();
-        if (const auto t = s.find("codec_type"); t != s.end() && t->is_string()) stream.codec_type = t->get<std::string>();
-        if (const auto n = s.find("codec_name"); n != s.end() && n->is_string()) stream.codec_name = n->get<std::string>();
+        if (const auto i = s.find("index"); i != s.end() && i->is_number_integer())
+            stream.index = i->get<std::int64_t>();
+        if (const auto t = s.find("codec_type"); t != s.end() && t->is_string())
+            stream.codec_type = t->get<std::string>();
+        if (const auto n = s.find("codec_name"); n != s.end() && n->is_string())
+            stream.codec_name = n->get<std::string>();
         streams.push_back(std::move(stream));
     }
     return streams;
@@ -136,8 +152,9 @@ Result<std::string> hash_stream(std::string_view method, const std::string &path
             if (codec == codec_name) format = raw;
         if (format.empty()) return say(std::format("Unsupported codec '{}' for raw extraction.", codec_name));
         Md5 md5;
-        const auto ran = run("ffmpeg", {"-v", "error", "-i", path, "-map", map_arg(index), "-c", "copy", "-f", std::string(format), "-"},
-                             cancel, [&md5](std::string_view bytes) { md5.update(bytes.data(), bytes.size()); });
+        const auto ran = run(
+            "ffmpeg", {"-v", "error", "-i", path, "-map", map_arg(index), "-c", "copy", "-f", std::string(format), "-"},
+            cancel, [&md5](std::string_view bytes) { md5.update(bytes.data(), bytes.size()); });
         if (!ran) return say(std::format("An error occurred during in-memory hashing: {}", ran.error().text));
         if (!ran->status.ok()) return say(std::format("ffmpeg error during raw extraction: {}", ran->err));
         return md5.hex();
@@ -160,8 +177,8 @@ Result<std::string> hash_stream(std::string_view method, const std::string &path
     return say("Error: Could not find MD5 hash in ffmpeg output.");
 }
 
-std::optional<std::vector<std::string>> run_comparison(const CompareParams &params, const std::function<void(int)> &progress,
-                                                       const std::atomic<bool> *cancel) {
+std::optional<std::vector<std::string>>
+run_comparison(const CompareParams &params, const std::function<void(int)> &progress, const std::atomic<bool> *cancel) {
     const auto stopped = [&] { return cancel && cancel->load(); };
     const auto all1 = get_stream_info(params.file1, cancel);
     if (!all1) return std::vector<std::string>{all1.error().text};
@@ -176,10 +193,13 @@ std::optional<std::vector<std::string>> run_comparison(const CompareParams &para
         return out;
     };
     const std::vector<Stream> streams1 = wanted(*all1), streams2 = wanted(*all2);
-    report.push_back(params.stream_type.empty() ? std::string("Comparing all streams.")
-                                                : std::format("Comparing all individual '{}' streams.", params.stream_type));
-    report.push_back(std::format("File 1: {} ({} matching streams found)", py::basename(params.file1), streams1.size()));
-    report.push_back(std::format("File 2: {} ({} matching streams found)", py::basename(params.file2), streams2.size()));
+    report.push_back(params.stream_type.empty()
+                         ? std::string("Comparing all streams.")
+                         : std::format("Comparing all individual '{}' streams.", params.stream_type));
+    report.push_back(
+        std::format("File 1: {} ({} matching streams found)", py::basename(params.file1), streams1.size()));
+    report.push_back(
+        std::format("File 2: {} ({} matching streams found)", py::basename(params.file2), streams2.size()));
     report.push_back(std::format("Method: {}", params.method));
     report.emplace_back(std::string(60, '-'));
     if (streams1.empty() || streams2.empty()) {
@@ -206,8 +226,10 @@ std::optional<std::vector<std::string>> run_comparison(const CompareParams &para
         const auto hash = hash_stream(params.method, params.file2, s.index, shown(s.codec_name), cancel);
         if (stopped()) return std::nullopt;
         // one index, one entry: a later stream of the same index takes the earlier one's place
-        const Other entry{s.index, hash ? *hash : std::format("Error: {}", hash.error().text), shown(s.codec_type), shown(s.codec_name)};
-        const auto same = std::find_if(details2.begin(), details2.end(), [&](const Other &o) { return o.index == s.index; });
+        const Other entry{s.index, hash ? *hash : std::format("Error: {}", hash.error().text), shown(s.codec_type),
+                          shown(s.codec_name)};
+        const auto same =
+            std::find_if(details2.begin(), details2.end(), [&](const Other &o) { return o.index == s.index; });
         if (same != details2.end())
             *same = entry;
         else
@@ -219,7 +241,8 @@ std::optional<std::vector<std::string>> run_comparison(const CompareParams &para
     for (const Stream &s : streams1) {
         if (stopped()) return std::nullopt;
         step();
-        report.push_back(std::format("\n[File 1] Stream #{} ({}, {})", s.index, upper(shown(s.codec_type)), shown(s.codec_name)));
+        report.push_back(
+            std::format("\n[File 1] Stream #{} ({}, {})", s.index, upper(shown(s.codec_type)), shown(s.codec_name)));
         const auto hash = hash_stream(params.method, params.file1, s.index, shown(s.codec_name), cancel);
         if (stopped()) return std::nullopt;
         if (!hash) {
@@ -230,7 +253,8 @@ std::optional<std::vector<std::string>> run_comparison(const CompareParams &para
         bool found = false;
         for (Other &other : details2)
             if (*hash == other.hash) {
-                report.push_back(std::format("  - MATCH: Identical to File 2, Stream #{} ({}, {})", other.index, upper(other.type), other.codec));
+                report.push_back(std::format("  - MATCH: Identical to File 2, Stream #{} ({}, {})", other.index,
+                                             upper(other.type), other.codec));
                 found = other.matched = true;
                 matched1.insert(s.index);
                 break;
@@ -246,7 +270,8 @@ std::optional<std::vector<std::string>> run_comparison(const CompareParams &para
     } else {
         for (const Stream &s : streams1)
             if (!matched1.contains(s.index))
-                report.push_back(std::format("[File 1] Unmatched: Stream #{} ({}, {})", s.index, upper(shown(s.codec_type)), shown(s.codec_name)));
+                report.push_back(std::format("[File 1] Unmatched: Stream #{} ({}, {})", s.index,
+                                             upper(shown(s.codec_type)), shown(s.codec_name)));
     }
     report.emplace_back("");
     if (std::all_of(details2.begin(), details2.end(), [](const Other &o) { return o.matched; })) {
@@ -254,7 +279,8 @@ std::optional<std::vector<std::string>> run_comparison(const CompareParams &para
     } else {
         for (const Other &other : details2)
             if (!other.matched)
-                report.push_back(std::format("[File 2] Unmatched: Stream #{} ({}, {})", other.index, upper(other.type), other.codec));
+                report.push_back(std::format("[File 2] Unmatched: Stream #{} ({}, {})", other.index, upper(other.type),
+                                             other.codec));
     }
     return report;
 }
@@ -262,10 +288,11 @@ std::optional<std::vector<std::string>> run_comparison(const CompareParams &para
 int measure_leading_silence_ms(const std::string &path, std::int64_t index, int window_ms, int noise_db, int min_gap_ms,
                                const std::atomic<bool> *cancel) {
     const double ws = std::max(0.05, window_ms / 1000.0), mg = std::max(0.0, min_gap_ms / 1000.0);
-    const auto ran = run("ffmpeg",
-                         {"-hide_banner", "-nostats", "-v", "info", "-t", py::repr_float(ws), "-i", path, "-map", map_arg(index),
-                          "-af", std::format("silencedetect=noise={}dB:d={}", noise_db, py::repr_float(mg)), "-f", "null", "-"},
-                         cancel);
+    const auto ran =
+        run("ffmpeg",
+            {"-hide_banner", "-nostats", "-v", "info", "-t", py::repr_float(ws), "-i", path, "-map", map_arg(index),
+             "-af", std::format("silencedetect=noise={}dB:d={}", noise_db, py::repr_float(mg)), "-f", "null", "-"},
+            cancel);
     if (!ran) return 0;
     bool started = false;
     double start = 0, duration = 0;
@@ -304,8 +331,9 @@ int measure_leading_silence_ms(const std::string &path, std::int64_t index, int 
 Result<std::string> hash_decoded_with_filters(const std::string &path, std::int64_t index, double trim_start_sec,
                                               std::optional<int> sample_rate, std::optional<int> channels,
                                               const std::atomic<bool> *cancel) {
-    std::string filter = trim_start_sec > 0 ? std::format("atrim=start={},asetpts=PTS-STARTPTS", py::repr_float(trim_start_sec))
-                                            : std::string("asetpts=PTS-STARTPTS");
+    std::string filter = trim_start_sec > 0
+                             ? std::format("atrim=start={},asetpts=PTS-STARTPTS", py::repr_float(trim_start_sec))
+                             : std::string("asetpts=PTS-STARTPTS");
     if (sample_rate && *sample_rate != 0) filter += std::format(",aresample={}", *sample_rate);
     std::vector<std::string> args = {"-v", "error", "-i", path, "-map", map_arg(index), "-af", filter};
     if (channels && *channels > 0) args.insert(args.end(), {"-ac", std::to_string(*channels)});
@@ -354,10 +382,13 @@ std::optional<std::vector<std::string>> run_aligned_audio(const AlignParams &par
     double offset_sec = std::max(0.0, params.offset_ms / 1000.0);
     bool trim_file1 = params.trim_file1;
     if (params.auto_detect) {
-        const int l1 = measure_leading_silence_ms(params.file1, idx1, params.window_ms, params.noise_db, params.min_gap_ms, cancel);
-        const int l2 = measure_leading_silence_ms(params.file2, idx2, params.window_ms, params.noise_db, params.min_gap_ms, cancel);
+        const int l1 = measure_leading_silence_ms(params.file1, idx1, params.window_ms, params.noise_db,
+                                                  params.min_gap_ms, cancel);
+        const int l2 = measure_leading_silence_ms(params.file2, idx2, params.window_ms, params.noise_db,
+                                                  params.min_gap_ms, cancel);
         if (stopped()) return std::nullopt;
-        report.push_back(std::format("Auto-detect: leading silence  F1(idx {})={} ms,  F2(idx {})={} ms", idx1, l1, idx2, l2));
+        report.push_back(
+            std::format("Auto-detect: leading silence  F1(idx {})={} ms,  F2(idx {})={} ms", idx1, l1, idx2, l2));
         if (std::abs(l1 - l2) >= 100) {
             trim_file1 = l1 > l2;
             offset_sec = std::abs(l1 - l2) / 1000.0;
@@ -369,7 +400,8 @@ std::optional<std::vector<std::string>> run_aligned_audio(const AlignParams &par
     const std::optional<int> sr = params.sample_rate && *params.sample_rate > 0 ? params.sample_rate : std::nullopt;
     const std::optional<int> ch = params.channels && *params.channels > 0 ? params.channels : std::nullopt;
     report.push_back(std::format("Alignment plan: trim {:.3f}s from {}; normalize sr={}, ch={}", offset_sec,
-                                 trim_file1 ? "File 1" : "File 2", sr ? std::to_string(*sr) : "keep", ch ? std::to_string(*ch) : "keep"));
+                                 trim_file1 ? "File 1" : "File 2", sr ? std::to_string(*sr) : "keep",
+                                 ch ? std::to_string(*ch) : "keep"));
     report.emplace_back("--- Detailed Comparison ---");
 
     struct Other {
@@ -380,9 +412,11 @@ std::optional<std::vector<std::string>> run_aligned_audio(const AlignParams &par
     std::vector<Other> details2;
     for (const Stream &s : a2) {
         if (stopped()) return std::nullopt;
-        const auto hash = hash_decoded_with_filters(params.file2, s.index, trim_file1 ? 0.0 : offset_sec, sr, ch, cancel);
+        const auto hash =
+            hash_decoded_with_filters(params.file2, s.index, trim_file1 ? 0.0 : offset_sec, sr, ch, cancel);
         const Other entry{s.index, hash ? *hash : std::format("Error: {}", hash.error().text), shown(s.codec_name)};
-        const auto same = std::find_if(details2.begin(), details2.end(), [&](const Other &o) { return o.index == s.index; });
+        const auto same =
+            std::find_if(details2.begin(), details2.end(), [&](const Other &o) { return o.index == s.index; });
         if (same != details2.end())
             *same = entry;
         else
@@ -392,7 +426,8 @@ std::optional<std::vector<std::string>> run_aligned_audio(const AlignParams &par
     for (const Stream &s : a1) {
         if (stopped()) return std::nullopt;
         report.push_back(std::format("\n[File 1] Audio stream #{} ({})", s.index, shown(s.codec_name)));
-        const auto hash = hash_decoded_with_filters(params.file1, s.index, trim_file1 ? offset_sec : 0.0, sr, ch, cancel);
+        const auto hash =
+            hash_decoded_with_filters(params.file1, s.index, trim_file1 ? offset_sec : 0.0, sr, ch, cancel);
         if (stopped()) return std::nullopt;
         if (!hash) {
             report.push_back(std::format("  - HASH ERROR: {}", hash.error().text));
@@ -416,14 +451,16 @@ std::optional<std::vector<std::string>> run_aligned_audio(const AlignParams &par
         report.emplace_back("[File 1] All audio streams matched after alignment.");
     } else {
         for (const Stream &s : a1)
-            if (!matched1.contains(s.index)) report.push_back(std::format("[File 1] Unmatched: Stream #{} ({})", s.index, shown(s.codec_name)));
+            if (!matched1.contains(s.index))
+                report.push_back(std::format("[File 1] Unmatched: Stream #{} ({})", s.index, shown(s.codec_name)));
     }
     if (std::all_of(details2.begin(), details2.end(), [](const Other &o) { return o.matched; })) {
         report.emplace_back("[File 2] All audio streams were matched by a stream in File 1.");
     } else {
         for (const Other &other : details2)
             if (!other.matched)
-                report.push_back(std::format("[File 2] Unmatched: Stream #{} ({})  MD5={}", other.index, other.codec, other.hash));
+                report.push_back(
+                    std::format("[File 2] Unmatched: Stream #{} ({})  MD5={}", other.index, other.codec, other.hash));
     }
     return report;
 }

@@ -91,10 +91,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <span>
 #include <iostream>
 #include <iterator>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -119,17 +119,19 @@
 namespace {
 
 int usage() {
-    std::fputs("usage: rtk --version\n"
-               "       rtk tools [--json]\n"
-               "       rtk folders [--json]\n"
-               "       rtk crc_tool crc32|md5|names|size|lines|append|manifest|count|verify ...\n"
-               "       rtk tmm_cleaner scan|clean|prune|classify|size ...\n"
-               "       rtk mkv_lossless_keeper classify|langs|expand|analyze|plan|process ...\n"
-               "       rtk media_comparator streams|hash|compare|silence|align ...\n"
-               "       rtk video_renamer files|match|chunk-times|compare-chromaprint|new-names|rename ...\n"
-               "       rtk segment_replacer check|run --chapter <n> [--use-first <n>] [--use-last <n>] <main> <replacement>\n"
-               "       rtk mkv_splitter info|analyze|cases|timestamps|lists|targets|minutes|commands|shlex|notes|run|batch ...\n",
-               stderr);
+    std::fputs(
+        "usage: rtk --version\n"
+        "       rtk tools [--json]\n"
+        "       rtk folders [--json]\n"
+        "       rtk crc_tool crc32|md5|names|size|lines|append|manifest|count|verify ...\n"
+        "       rtk tmm_cleaner scan|clean|prune|classify|size ...\n"
+        "       rtk mkv_lossless_keeper classify|langs|expand|analyze|plan|process ...\n"
+        "       rtk media_comparator streams|hash|compare|silence|align ...\n"
+        "       rtk video_renamer files|match|chunk-times|compare-chromaprint|new-names|rename ...\n"
+        "       rtk segment_replacer check|run --chapter <n> [--use-first <n>] [--use-last <n>] <main> <replacement>\n"
+        "       rtk mkv_splitter info|analyze|cases|timestamps|lists|targets|minutes|commands|shlex|notes|run|batch "
+        "...\n",
+        stderr);
     return 2;
 }
 
@@ -199,7 +201,8 @@ int cmd_crc_tool(const Args &args) {
     if (args.empty()) return usage();
     const std::string_view what = args[0];
     if ((what == "crc32" || what == "md5") && args.size() == 2) {
-        const auto hash = what == "crc32" ? crc::compute_crc32(std::string(args[1])) : crc::compute_md5(std::string(args[1]));
+        const auto hash =
+            what == "crc32" ? crc::compute_crc32(std::string(args[1])) : crc::compute_md5(std::string(args[1]));
         print(hash ? json{{"hash", *hash}} : error_json(hash.error()));
         return hash ? 0 : 1;
     }
@@ -272,7 +275,11 @@ int cmd_crc_tool(const Args &args) {
         };
         events.progress = [&](std::size_t, std::size_t of) { total = of; };
         const auto counts = crc::run_verify(tasks, events);
-        print({{"tasks", listed}, {"results", results}, {"passed", counts.passed}, {"failed", counts.failed}, {"total", total}});
+        print({{"tasks", listed},
+               {"results", results},
+               {"passed", counts.passed},
+               {"failed", counts.failed},
+               {"total", total}});
         return 0;
     }
     return usage();
@@ -322,7 +329,10 @@ int cmd_tmm_cleaner(const Args &args) {
     const auto entries = tmm::scan_folder(folder, options);
     json listed = json::array();
     for (const auto &e : entries)
-        listed.push_back({{"path", e.path}, {"rel", e.rel}, {"size", e.size}, {"reason", e.reason},
+        listed.push_back({{"path", e.path},
+                          {"rel", e.rel},
+                          {"size", e.size},
+                          {"reason", e.reason},
                           {"label", tmm::reason_label(e.reason)}});
     if (what == "scan") {
         print(listed);
@@ -339,7 +349,9 @@ int cmd_tmm_cleaner(const Args &args) {
             failed.push_back({{"path", e.path}, {"error", r.error().text}});
         }
     }
-    print({{"deleted", deleted}, {"freed", freed}, {"failed", failed},
+    print({{"deleted", deleted},
+           {"freed", freed},
+           {"failed", failed},
            {"removed_dirs", remove_empty ? tmm::remove_empty_dirs(folder) : 0}});
     return 0;
 }
@@ -351,14 +363,23 @@ json none_or(const std::string &text) {
 json tracks_json(const std::vector<rtk::mkv_lossless_keeper::Track> &tracks) {
     json out = json::array();
     for (const auto &t : tracks)
-        out.push_back({{"tid", t.tid}, {"codec", t.codec}, {"codec_id", t.codec_id}, {"language", t.language},
-                       {"lang_ietf", t.lang_ietf}, {"name", t.name}, {"category", none_or(t.category)}});
+        out.push_back({{"tid", t.tid},
+                       {"codec", t.codec},
+                       {"codec_id", t.codec_id},
+                       {"language", t.language},
+                       {"lang_ietf", t.lang_ietf},
+                       {"name", t.name},
+                       {"category", none_or(t.category)}});
     return out;
 }
 
 json analysis_json(const rtk::mkv_lossless_keeper::FileAnalysis &fa) {
-    return {{"path", fa.path}, {"audio", tracks_json(fa.audio)}, {"subs", tracks_json(fa.subs)},
-            {"n_video", fa.n_video}, {"title", fa.title}, {"error", fa.error}};
+    return {{"path", fa.path},
+            {"audio", tracks_json(fa.audio)},
+            {"subs", tracks_json(fa.subs)},
+            {"n_video", fa.n_video},
+            {"title", fa.title},
+            {"error", fa.error}};
 }
 
 int cmd_mkv_lossless_keeper(const Args &args) {
@@ -422,10 +443,14 @@ int cmd_mkv_lossless_keeper(const Args &args) {
         for (const auto &fa : analyses) {
             const keeper::Plan plan = keeper::plan_for_file(fa, filters);
             const std::string out_path = keeper::next_output_path(fa.path);
-            out.push_back({{"keep_audio", tracks_json(plan.keep_audio)}, {"remove_audio", tracks_json(plan.remove_audio)},
-                           {"keep_subs", tracks_json(plan.keep_subs)}, {"remove_subs", tracks_json(plan.remove_subs)},
-                           {"clear_title", plan.clear_title}, {"skip", plan.skip ? json(*plan.skip) : json(nullptr)},
-                           {"out_path", out_path}, {"command", keeper::build_command(fa, plan, out_path)},
+            out.push_back({{"keep_audio", tracks_json(plan.keep_audio)},
+                           {"remove_audio", tracks_json(plan.remove_audio)},
+                           {"keep_subs", tracks_json(plan.keep_subs)},
+                           {"remove_subs", tracks_json(plan.remove_subs)},
+                           {"clear_title", plan.clear_title},
+                           {"skip", plan.skip ? json(*plan.skip) : json(nullptr)},
+                           {"out_path", out_path},
+                           {"command", keeper::build_command(fa, plan, out_path)},
                            {"noop", filters.is_noop()}});
         }
         print(out);
@@ -437,7 +462,8 @@ int cmd_mkv_lossless_keeper(const Args &args) {
         events.log = [&](const std::string &line) { log.push_back(line); };
         events.progress = [&](std::size_t done, std::size_t total) { progress.push_back({done, total}); };
         events.file_progress = [&](int percent, const std::string &name) { file_progress.push_back({percent, name}); };
-        for (const auto &r : keeper::run_process(analyses, filters, events)) results.push_back({r.path, r.status, r.detail});
+        for (const auto &r : keeper::run_process(analyses, filters, events))
+            results.push_back({r.path, r.status, r.detail});
         print({{"log", log}, {"progress", progress}, {"file_progress", file_progress}, {"results", results}});
         return 0;
     }
@@ -446,7 +472,8 @@ int cmd_mkv_lossless_keeper(const Args &args) {
 
 json splitter_info_json(const rtk::mkv_splitter::MkvInfo &info) {
     json tracks = json::array(), chapters = json::array();
-    for (const auto &t : info.tracks) tracks.push_back({{"id", t.id}, {"type", t.type}, {"codec", t.codec}, {"language", t.language}});
+    for (const auto &t : info.tracks)
+        tracks.push_back({{"id", t.id}, {"type", t.type}, {"codec", t.codec}, {"language", t.language}});
     for (const auto &c : info.chapters) chapters.push_back({c.time_start, c.title});
     return {{"duration", info.duration_ns}, {"tracks", tracks}, {"chapters", chapters}};
 }
@@ -457,7 +484,10 @@ json splitter_analysis_json(const rtk::mkv_splitter::MkvInfo &info, const rtk::m
     if (const auto rows = splitter::build_chapter_rows(info)) {
         json listed = json::array();
         for (const auto &r : *rows)
-            listed.push_back({{"num", r.num}, {"start_min", r.start_min}, {"duration_min", r.duration_min}, {"title", r.title},
+            listed.push_back({{"num", r.num},
+                              {"start_min", r.start_min},
+                              {"duration_min", r.duration_min},
+                              {"title", r.title},
                               {"start_str", r.start_str}});
         out["rows"] = listed;
     } else {
@@ -503,11 +533,13 @@ int cmd_mkv_splitter(const Args &args) {
         } else if (what == "lists") {
             for (const json &item : read_stdin()) {
                 const auto list = splitter::parse_timestamp_list(item.get<std::string>());
-                out.push_back(list ? json{list->stamps, list->seconds, list->warnings} : json{{"error", list.error().text}});
+                out.push_back(list ? json{list->stamps, list->seconds, list->warnings}
+                                   : json{{"error", list.error().text}});
             }
         } else if (what == "targets") {
             for (const json &item : read_stdin())
-                out.push_back(text_or_error(splitter::parse_target_duration(item.get<std::string>()), "minutes", [](double m) { return m; }));
+                out.push_back(text_or_error(splitter::parse_target_duration(item.get<std::string>()), "minutes",
+                                            [](double m) { return m; }));
         } else if (what == "minutes") {
             for (const json &item : read_stdin()) out.push_back(splitter::format_target_duration(item.get<double>()));
         } else if (what == "commands") {
@@ -515,11 +547,12 @@ int cmd_mkv_splitter(const Args &args) {
                 std::vector<splitter::TrackMod> mods;
                 for (const json &m : item.at("mods")) mods.push_back({m.at(0), m.at(1)});
                 out.push_back(splitter::generate_mkvmerge_command(item.at("path"), item.at("points"), mods,
-                                                                   item.at("kind").get<std::string>()));
+                                                                  item.at("kind").get<std::string>()));
             }
         } else if (what == "shlex") {
             for (const json &item : read_stdin())
-                out.push_back(text_or_error(splitter::shlex_split(item.get<std::string>()), "words", [](const auto &w) { return w; }));
+                out.push_back(text_or_error(splitter::shlex_split(item.get<std::string>()), "words",
+                                            [](const auto &w) { return w; }));
         } else if (what == "notes") {
             for (const json &item : read_stdin())
                 out.push_back(splitter::drop_notes(item.at("paths"), item.at("mode").get<std::string>()));
@@ -531,8 +564,10 @@ int cmd_mkv_splitter(const Args &args) {
     }
     if (what == "run" && args.size() == 2) {
         json lines = json::array();
-        const auto ran = splitter::run_command_line(std::string(args[1]), [&](const std::string &line) { lines.push_back(line); });
-        print(ran ? json{{"lines", lines}, {"code", *ran ? json(**ran) : json(nullptr)}} : json{{"error", ran.error().text}});
+        const auto ran =
+            splitter::run_command_line(std::string(args[1]), [&](const std::string &line) { lines.push_back(line); });
+        print(ran ? json{{"lines", lines}, {"code", *ran ? json(**ran) : json(nullptr)}}
+                  : json{{"error", ran.error().text}});
         return 0;
     }
     splitter::Params params;
@@ -555,7 +590,8 @@ int cmd_mkv_splitter(const Args &args) {
         else if (args[i] == "--timestamps" && more)
             params.manual_timestamps = next();
         else if (args[i] == "--chapters" && more)
-            for (const std::string &n : rtk::mkv_lossless_keeper::parse_lang_list(next())) params.manual_chapters.push_back(std::atoi(n.c_str()));
+            for (const std::string &n : rtk::mkv_lossless_keeper::parse_lang_list(next()))
+                params.manual_chapters.push_back(std::atoi(n.c_str()));
         else if (args[i] == "--execute")
             execute = true;
         else
@@ -572,7 +608,8 @@ int cmd_mkv_splitter(const Args &args) {
         json out = {{"files", files}, {"log", plan->log}, {"commands", plan->commands}};
         if (execute) {
             json lines = json::array();
-            const auto code = splitter::run_batch(plan->commands, [&](const std::string &line) { lines.push_back(line); });
+            const auto code =
+                splitter::run_batch(plan->commands, [&](const std::string &line) { lines.push_back(line); });
             out["lines"] = lines;
             out["code"] = code ? json(*code) : json(nullptr);
         }
@@ -642,17 +679,20 @@ int cmd_media_comparator(const Args &args) {
             return 0;
         }
         json out = json::array();
-        for (const auto &s : *streams) out.push_back({{"index", s.index}, {"codec_type", s.codec_type}, {"codec_name", s.codec_name}});
+        for (const auto &s : *streams)
+            out.push_back({{"index", s.index}, {"codec_type", s.codec_type}, {"codec_name", s.codec_name}});
         print(out);
         return 0;
     }
     if (what == "hash" && (rest.size() == 3 || rest.size() == 4)) {
-        const auto hash = cmp::hash_stream(rest[0], rest[1], std::atoll(rest[2].c_str()), rest.size() == 4 ? rest[3] : std::string());
+        const auto hash =
+            cmp::hash_stream(rest[0], rest[1], std::atoll(rest[2].c_str()), rest.size() == 4 ? rest[3] : std::string());
         print(hash ? json{{"hash", *hash}} : json{{"error", hash.error().text}});
         return 0;
     }
     if (what == "silence" && rest.size() == 2) {
-        print({{"ms", cmp::measure_leading_silence_ms(rest[0], std::atoll(rest[1].c_str()), align.window_ms, align.noise_db, align.min_gap_ms)}});
+        print({{"ms", cmp::measure_leading_silence_ms(rest[0], std::atoll(rest[1].c_str()), align.window_ms,
+                                                      align.noise_db, align.min_gap_ms)}});
         return 0;
     }
     if (what == "compare" && rest.size() == 2) {
@@ -709,7 +749,8 @@ int cmd_video_renamer(const Args &args) {
     if (what == "compare-chromaprint" && rest.empty()) {
         json out = json::array();
         for (const json &item : read_stdin()) {
-            const renamer::ChromaprintFingerprint a{item.at(0).at(0), item.at(0).at(1)}, b{item.at(1).at(0), item.at(1).at(1)};
+            const renamer::ChromaprintFingerprint a{item.at(0).at(0), item.at(0).at(1)},
+                b{item.at(1).at(0), item.at(1).at(1)};
             out.push_back(renamer::compare_chromaprint(a, b));
         }
         print(out);
@@ -738,7 +779,8 @@ int cmd_video_renamer(const Args &args) {
             print(renamer::mfcc_features(audio));
             return 0;
         }
-        const auto fp = renamer::peak_fingerprint(audio, what == "peak" ? renamer::PeakKind::Peak : renamer::PeakKind::Invariant);
+        const auto fp =
+            renamer::peak_fingerprint(audio, what == "peak" ? renamer::PeakKind::Peak : renamer::PeakKind::Invariant);
         json out = json::object();
         if (fp)
             for (const auto &[hash, time] : *fp) out[renamer::peak_hash_hex(hash)] = time;
@@ -767,21 +809,24 @@ int cmd_video_renamer(const Args &args) {
         if (what == "cv-hsv")
             print(renamer::cv_bgr_to_hsv(bgr));
         else if (rest.size() == 5)
-            print(renamer::cv_resize_linear(bgr, std::atoi(rest[1].c_str()), std::atoi(rest[2].c_str()), std::atoi(rest[3].c_str()),
-                                            std::atoi(rest[4].c_str())));
+            print(renamer::cv_resize_linear(bgr, std::atoi(rest[1].c_str()), std::atoi(rest[2].c_str()),
+                                            std::atoi(rest[3].c_str()), std::atoi(rest[4].c_str())));
         return 0;
     }
     if (what == "scene-compare" && rest.empty()) {
         json out = json::array();
         for (const json &item : read_stdin())
-            out.push_back(renamer::compare_scenes(item.at(0).get<std::vector<double>>(), item.at(1).get<std::vector<double>>()));
+            out.push_back(
+                renamer::compare_scenes(item.at(0).get<std::vector<double>>(), item.at(1).get<std::vector<double>>()));
         print(out);
         return 0;
     }
     if (what == "match" && rest.size() == 2) {
         json events = json::array();
         renamer::Events on;
-        on.progress = [&](const std::string &message, int percent) { events.push_back({{"type", "progress"}, {"message", message}, {"value", percent}}); };
+        on.progress = [&](const std::string &message, int percent) {
+            events.push_back({{"type", "progress"}, {"message", message}, {"value", percent}});
+        };
         on.match_list = [&](const std::string &remux, const std::vector<renamer::Match> &matches) {
             json list = json::array();
             for (const auto &m : matches) list.push_back({{"ref", m.ref}, {"score", m.score}, {"info", m.info}});
@@ -825,7 +870,9 @@ int cmd_segment_replacer(const Args &args) {
         json out = json::array();
         for (const auto &f : list)
             out.push_back({{"name", f.name},
-                           {"verdict", f.verdict == seg::Verdict::Pass ? "pass" : f.verdict == seg::Verdict::Note ? "note" : "fail"},
+                           {"verdict", f.verdict == seg::Verdict::Pass   ? "pass"
+                                       : f.verdict == seg::Verdict::Note ? "note"
+                                                                         : "fail"},
                            {"text", f.text}});
         return out;
     };
