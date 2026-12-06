@@ -26,7 +26,8 @@ $(eval $(call our_module,base,-isystem $(LIBS)/tomlc17 $(EXPAT_INC) -isystem $(Z
 # ---- media ----
 # (Chromaprint: audio fingerprints, src/media/chromaprint.cpp; its objects go in this library)
 media_EXTRA := $(CHROMAPRINT_OBJS)
-$(eval $(call our_module,media,$(CHROMAPRINT_INC) $(JSON_INC),))
+# (-isystem FFmpeg: src/media/fft.cpp, the one file of ours that includes an FFmpeg header)
+$(eval $(call our_module,media,$(CHROMAPRINT_INC) $(JSON_INC) -isystem $(FFMPEG)/include,$(BUILD)/ffmpeg/.installed))
 
 # ---- app ----
 $(eval $(call our_module,app,,))
@@ -37,7 +38,8 @@ $(eval $(call our_module,tmm_cleaner,,,tools/tmm_cleaner))
 $(eval $(call our_module,mkv_lossless_keeper,$(JSON_INC),,tools/mkv_lossless_keeper))
 $(eval $(call our_module,mkv_splitter,$(JSON_INC),,tools/mkv_splitter))
 $(eval $(call our_module,media_comparator,$(JSON_INC),,tools/media_comparator))
-TOOL_LIBS := $(crc_tool_LIB) $(tmm_cleaner_LIB) $(mkv_lossless_keeper_LIB) $(mkv_splitter_LIB) $(media_comparator_LIB)
+$(eval $(call our_module,video_renamer,$(JSON_INC),,tools/video_renamer))
+TOOL_LIBS := $(crc_tool_LIB) $(tmm_cleaner_LIB) $(mkv_lossless_keeper_LIB) $(mkv_splitter_LIB) $(media_comparator_LIB) $(video_renamer_LIB)
 
 # ---- cli: the rtk program ----
 $(eval $(call our_module,cli,$(JSON_INC),))

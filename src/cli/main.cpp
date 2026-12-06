@@ -68,10 +68,25 @@
 //   rtk media_comparator align [--idx1 <n>] [--idx2 <n>] [--manual] [--trim file1|file2]
 //       [--offset <ms>] [--sr <Hz>] [--ch <n>] [--win <ms>] [--noise <dB>] [--gap <ms>] <file 1> <file 2>
 //
+//   rtk video_renamer files <folder>     the video files the renamer takes of a folder
+//   rtk video_renamer match [--mode <id or title>] [--language <code>] [--threshold <0-1>]
+//       [--workers <n>] [--start <percent>] [--algorithm <1-5>] <reference folder> <remux folder>
+//                                        the matching run: its progress, matches and unused references
+//   rtk video_renamer peak | invariant | mfcc <file of float samples>
+//                                        that mode's fingerprint of 22050 Hz mono sound
+//   rtk video_renamer picture <file of RGB> <width> <height>
+//                                        the picture's two hashes
+//   rtk video_renamer chunk-times | compare-chromaprint | new-names | rename
+//                                        JSON on standard input, a list: each item through that function
+//                                        (rename renames the [from, to] pairs it is given)
+//
 // Every tool command answers in JSON.
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <span>
 #include <iostream>
 #include <iterator>
 #include <set>
@@ -91,6 +106,9 @@
 #include "tools/mkv_lossless_keeper/mkv_lossless_keeper.h"
 #include "tools/mkv_splitter/mkv_splitter.h"
 #include "tools/tmm_cleaner/tmm_cleaner.h"
+#include "tools/video_renamer/features.h"
+#include "tools/video_renamer/scenes.h"
+#include "tools/video_renamer/video_renamer.h"
 
 namespace {
 
@@ -102,6 +120,7 @@ int usage() {
                "       rtk tmm_cleaner scan|clean|prune|classify|size ...\n"
                "       rtk mkv_lossless_keeper classify|langs|expand|analyze|plan|process ...\n"
                "       rtk media_comparator streams|hash|compare|silence|align ...\n"
+               "       rtk video_renamer files|match|chunk-times|compare-chromaprint|new-names|rename ...\n"
                "       rtk mkv_splitter info|analyze|cases|timestamps|lists|targets|minutes|commands|shlex|notes|run|batch ...\n",
                stderr);
     return 2;
@@ -647,6 +666,129 @@ int cmd_media_comparator(const Args &args) {
     return usage();
 }
 
+int cmd_video_renamer(const Args &args) {
+    namespace renamer = rtk::video_renamer;
+    if (args.empty()) return usage();
+    const std::string_view what = args[0];
+    renamer::Settings settings;
+    std::vector<std::string> rest;
+    for (std::size_t i = 1; i < args.size(); i++) {
+        const bool more = i + 1 < args.size();
+        if (args[i] == "--mode" && more)
+            settings.mode = args[++i];
+        else if (args[i] == "--language" && more)
+            settings.language = args[++i];
+        else if (args[i] == "--threshold" && more)
+            settings.threshold = std::strtod(std::string(args[++i]).c_str(), nullptr);
+        else if (args[i] == "--workers" && more)
+            settings.num_workers = std::atoi(std::string(args[++i]).c_str());
+        else if (args[i] == "--start" && more)
+            settings.analysis_start_percent = std::atoi(std::string(args[++i]).c_str());
+        else if (args[i] == "--algorithm" && more)
+            settings.chromaprint_algorithm = std::atoi(std::string(args[++i]).c_str());
+        else
+            rest.emplace_back(args[i]);
+    }
+    if (what == "files" && rest.size() == 1) {
+        print(renamer::video_files(rest[0]));
+        return 0;
+    }
+    if (what == "chunk-times" && rest.empty()) {
+        json out = json::array();
+        for (const json &item : read_stdin()) out.push_back(renamer::correlation_chunk_times(item.get<double>()));
+        print(out);
+        return 0;
+    }
+    if (what == "compare-chromaprint" && rest.empty()) {
+        json out = json::array();
+        for (const json &item : read_stdin()) {
+            const renamer::ChromaprintFingerprint a{item.at(0).at(0), item.at(0).at(1)}, b{item.at(1).at(0), item.at(1).at(1)};
+            out.push_back(renamer::compare_chromaprint(a, b));
+        }
+        print(out);
+        return 0;
+    }
+    if (what == "new-names" && rest.empty()) {
+        json out = json::array();
+        for (const json &item : read_stdin()) out.push_back(renamer::renamed_path(item.at(0), item.at(1)));
+        print(out);
+        return 0;
+    }
+    if (what == "rename" && rest.empty()) {
+        std::vector<std::pair<std::string, std::string>> renames;
+        for (const json &item : read_stdin()) renames.emplace_back(item.at(0), item.at(1));
+        const auto outcome = renamer::rename_files(renames);
+        print({{"renamed", outcome.renamed}, {"errors", outcome.errors}});
+        return 0;
+    }
+    if ((what == "peak" || what == "invariant" || what == "mfcc") && rest.size() == 1) {
+        // a file of 32-bit float samples (22050 Hz, one channel)
+        std::ifstream in(rest[0], std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<float> audio(bytes.size() / sizeof(float));
+        if (!audio.empty()) std::memcpy(audio.data(), bytes.data(), audio.size() * sizeof(float));
+        if (what == "mfcc") {
+            print(renamer::mfcc_features(audio));
+            return 0;
+        }
+        const auto fp = renamer::peak_fingerprint(audio, what == "peak" ? renamer::PeakKind::Peak : renamer::PeakKind::Invariant);
+        json out = json::object();
+        if (fp)
+            for (const auto &[hash, time] : *fp) out[renamer::peak_hash_hex(hash)] = time;
+        print(fp ? out : json(nullptr));
+        return 0;
+    }
+    if ((what == "picture" || what == "grey") && rest.size() >= 3) {
+        // a file of 8-bit RGB, then its width and height (grey: then the width and height to bring it to)
+        std::ifstream in(rest[0], std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const std::span<const std::uint8_t> rgb(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size());
+        const int width = std::atoi(rest[1].c_str()), height = std::atoi(rest[2].c_str());
+        if (what == "picture") {
+            const auto hash = renamer::picture_hash(rgb, width, height);
+            print({{"phash", hash.phash}, {"dhash", hash.dhash}});
+        } else if (rest.size() == 5) {
+            print(renamer::grey_resized(rgb, width, height, std::atoi(rest[3].c_str()), std::atoi(rest[4].c_str())));
+        }
+        return 0;
+    }
+    if ((what == "cv-resize" || what == "cv-hsv") && rest.size() >= 1) {
+        // a file of 8-bit BGR (cv-resize: then its width and height, and those to bring it to)
+        std::ifstream in(rest[0], std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const std::span<const std::uint8_t> bgr(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size());
+        if (what == "cv-hsv")
+            print(renamer::cv_bgr_to_hsv(bgr));
+        else if (rest.size() == 5)
+            print(renamer::cv_resize_linear(bgr, std::atoi(rest[1].c_str()), std::atoi(rest[2].c_str()), std::atoi(rest[3].c_str()),
+                                            std::atoi(rest[4].c_str())));
+        return 0;
+    }
+    if (what == "scene-compare" && rest.empty()) {
+        json out = json::array();
+        for (const json &item : read_stdin())
+            out.push_back(renamer::compare_scenes(item.at(0).get<std::vector<double>>(), item.at(1).get<std::vector<double>>()));
+        print(out);
+        return 0;
+    }
+    if (what == "match" && rest.size() == 2) {
+        json events = json::array();
+        renamer::Events on;
+        on.progress = [&](const std::string &message, int percent) { events.push_back({{"type", "progress"}, {"message", message}, {"value", percent}}); };
+        on.match_list = [&](const std::string &remux, const std::vector<renamer::Match> &matches) {
+            json list = json::array();
+            for (const auto &m : matches) list.push_back({{"ref", m.ref}, {"score", m.score}, {"info", m.info}});
+            events.push_back({{"type", "match_list"}, {"remux", remux}, {"matches", list}});
+        };
+        on.unused_ref = [&](const std::string &ref) { events.push_back({{"type", "unused_ref"}, {"ref", ref}}); };
+        const auto cache = renamer::make_cache();
+        renamer::run_matching(renamer::video_files(rest[0]), renamer::video_files(rest[1]), settings, *cache, on);
+        print(events);
+        return 0;
+    }
+    return usage();
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -656,6 +798,7 @@ int main(int argc, char **argv) {
         if (args[0] == "crc_tool") return cmd_crc_tool(Args(args.begin() + 1, args.end()));
         if (args[0] == "tmm_cleaner") return cmd_tmm_cleaner(Args(args.begin() + 1, args.end()));
         if (args[0] == "media_comparator") return cmd_media_comparator(Args(args.begin() + 1, args.end()));
+        if (args[0] == "video_renamer") return cmd_video_renamer(Args(args.begin() + 1, args.end()));
         if (args[0] == "mkv_splitter") return cmd_mkv_splitter(Args(args.begin() + 1, args.end()));
         if (args[0] == "mkv_lossless_keeper") return cmd_mkv_lossless_keeper(Args(args.begin() + 1, args.end()));
     } catch (const nlohmann::json::exception &e) {
