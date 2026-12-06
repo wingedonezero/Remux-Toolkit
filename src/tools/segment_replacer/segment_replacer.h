@@ -48,6 +48,30 @@ struct Chapter {
     std::string name;
 };
 
+// A track as the file describes it: what the new file's track must say too.
+struct TrackInfo {
+    std::int64_t id = 0;
+    std::string type;     // "video", "audio", "subtitles"
+    std::string codec_id; // "A_PCM/INT/LIT"
+    std::string language, language_ietf, name;
+    bool is_default = true, forced = false, enabled = true;
+    bool hearing_impaired = false, visual_impaired = false, original = false, commentary = false,
+         text_descriptions = false;
+    bool zlib = false;         // stored compressed (subtitles, as a rule)
+    std::int64_t start_ns = 0; // when its first packet is (a delay, when it is not 0)
+    std::string shape;         // audio: channels, sample rate, bits; video: size
+    // Everything the file states of the track (mkvmerge -J's properties, as
+    // JSON), but what a new file has of its own: its ids, mkvmerge's
+    // statistics, and a video track's decoder settings as the container
+    // stores them (they are in the stream, and checked there).
+    std::string properties;
+    bool operator==(const TrackInfo &) const = default;
+};
+struct Attachment {
+    std::int64_t id = 0, size = 0;
+    std::string name, content_type, description;
+};
+
 // What is read of a file before anything is decided.
 struct FileInfo {
     std::string path;
@@ -61,6 +85,10 @@ struct FileInfo {
     std::string profile, pix_fmt, field_order;
     int level = 0;
     std::vector<std::int64_t> other_tracks; // every other track's id, in the file's order
+    std::vector<TrackInfo> tracks;          // every track, the video too, in the file's order
+    std::vector<Attachment> attachments;
+    std::string title;
+    bool has_tags = false; // tags of the file's or a track's own (not the statistics mkvmerge writes)
     std::vector<Chapter> chapters;
     // every video frame: when it is shown (ms) and whether it is a key frame,
     // in the order shown and in the order stored

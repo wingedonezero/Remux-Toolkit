@@ -22,6 +22,11 @@ struct Captured {
 Captured run_capture(const std::vector<std::string> &argv, const std::atomic<bool> *cancel,
                      const std::function<void(std::string_view)> &on_bytes = {});
 
+// The file extension mkvextract's output of a track is given, by its codec
+// (Video-Sync-GUI's table); nothing for a track that cannot be taken out as
+// a file mkvmerge reads back.
+std::optional<std::string> extension_for(const TrackInfo &track);
+
 // The full path of our ffmpeg or ffprobe.
 std::string ours(std::string_view program);
 

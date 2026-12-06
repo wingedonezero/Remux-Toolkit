@@ -71,9 +71,25 @@ def files(tmp_path_factory) -> dict[str, Path]:
        *X264, "-c:a", "flac", raw)  # fmt: skip
     episode = folder / "episode.mkv"
     with_chapters(raw, episode, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
+    # the same episode as a fuller file: its sound 120 ms late, named and not the default; subtitles; a font; a title
+    words = folder / "words.srt"
+    words.write_text("1\n00:00:01,000 --> 00:00:02,500\nBefore\n\n2\n00:00:05,000 --> 00:00:06,000\nIn the piece\n\n"
+                     "3\n00:00:08,250 --> 00:00:09,000\nAfter\n")
+    font = folder / "font.ttf"
+    font.write_bytes(bytes(range(256)) * 8)
+    chapters = folder / "full.chapters.txt"
+    chapters.write_text((folder / "episode.chapters.txt").read_text())
+    full = folder / "full.mkv"
+    sh(MKVMERGE, "-o", full, "--title", "Episode 6", "--chapters", chapters,
+       "--language", "0:ja", "--track-name", "0:Picture",
+       "--language", "1:ja", "--track-name", "1:Stereo", "--default-track-flag", "1:no", "--commentary-flag", "1:yes",
+       "--sync", "1:120", raw,
+       "--language", "0:en", "--track-name", "0:Signs", "--forced-display-flag", "0:yes", words,
+       "--attachment-name", "font.ttf", "--attachment-mime-type", "font/ttf", "--attach-file", font)  # fmt: skip
     return {
         "folder": folder,
         "episode": episode,
+        "full": full,
         "clean": scene(folder, "clean", FIRST, END - FIRST, ["00:00:00.000", "00:00:03.000"], lead=BLACK),
         # the picture is in step, but one black frame fewer / more at the start
         "black3": scene(folder, "black3", FIRST, END - FIRST, ["00:00:00.000", "00:00:03.000"], lead=BLACK - 1),
@@ -169,3 +185,43 @@ def test_run_makes_the_file_and_it_is_what_it_should_be(files, home):
     assert not [p for p in (home / "temp" / "segment_replacer").rglob("*") if p.is_file()]
     again = rtk_tool("segment_replacer", "run", "--chapter", "2", "--suffix", " (clean)", files["episode"], files["clean"], home=home)
     assert not again.get("run", {}).get("ok", False)
+
+
+def test_run_builds_every_track_anew_and_each_is_where_it_was(files, home):
+    """A sound track that starts late, subtitles, a font and a title: all in the new file as in the main file."""
+    answer = rtk_tool("segment_replacer", "run", "--chapter", "2", "--suffix", " (clean)", "--no-decode-check",
+                      files["full"], files["clean"], home=home)  # fmt: skip
+    assert answer["ready"], answer["findings"]
+    assert "a delay is kept" in next(f["text"] for f in answer["findings"] if f["name"] == "Other tracks")
+    made = files["folder"] / "full (clean).mkv"
+    assert answer["run"]["ok"], answer["run"]
+    found = {f["name"]: f["verdict"] for f in answer["run"]["findings"]}
+    for name in ("Track details", "Other tracks", "Other tracks' times", "Attachments", "Chapters"):
+        assert found[name] == "pass", name
+
+    # looked at here apart from the tool: each track's packets (time, length, data) and how the file describes itself
+    def packets(file: Path, stream: str) -> str:
+        return sh(FFPROBE, "-v", "error", "-select_streams", stream, "-show_entries", "packet=pts,duration,size",
+                  "-show_data_hash", "md5", "-of", "csv", file)  # fmt: skip
+
+    for stream in ("a:0", "s:0"):
+        assert packets(made, stream) == packets(files["full"], stream), stream
+    assert packets(made, "a:0").splitlines()[0].split(",")[1] == "120"  # the delay
+
+    def described(file: Path) -> dict:
+        import json
+
+        data = json.loads(sh(MKVMERGE, "-J", file))
+        keep = ("codec_id", "language", "language_ietf", "track_name", "default_track", "forced_track", "flag_commentary",
+                "minimum_timestamp", "default_duration", "audio_channels", "audio_sampling_frequency", "pixel_dimensions")  # fmt: skip
+        return {
+            "title": data["container"]["properties"].get("title"),
+            "tracks": [(t["type"], {k: t["properties"].get(k) for k in keep}) for t in data["tracks"]],
+            "attachments": [(a["file_name"], a["content_type"], a["size"]) for a in data["attachments"]],
+            "chapters": data["chapters"],
+        }
+
+    assert described(made) == described(files["full"])
+    episode, clean, new = frame_hashes(files["full"]), frame_hashes(files["clean"]), frame_hashes(made)
+    assert new == episode[:FIRST] + clean[: END - FIRST] + episode[END:]
+    assert not [p for p in (home / "temp" / "segment_replacer").rglob("*") if p.is_file()]

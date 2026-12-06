@@ -178,9 +178,16 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
     if (auto made = make_folder(request.temp_folder); !made) return std::unexpected(made.error());
     const std::string joined = py::join(request.temp_folder, "joined.h264"),
                       times = py::join(request.temp_folder, "times.txt");
+    std::vector<std::string> work_files = {joined, times}; // everything written to the temp folder
     const auto tidy = [&] {
-        std::remove(joined.c_str());
-        std::remove(times.c_str());
+        for (const std::string &file : work_files) std::remove(file.c_str());
+        // (VobSub is two files: the .idx mkvextract writes beside the .sub)
+        for (const std::string &file : work_files)
+            if (file.ends_with(".sub")) std::remove((file.substr(0, file.size() - 3) + "idx").c_str());
+    };
+    const auto work = [&](std::string name) {
+        work_files.push_back(py::join(request.temp_folder, name));
+        return work_files.back();
     };
 
     // ---- the cut: main up to the piece, the replacement, main after the piece ----
@@ -233,15 +240,115 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
         for (const std::int64_t ms : m.shown_ms) std::fprintf(out.get(), "%lld\n", static_cast<long long>(ms));
     }
 
-    // ---- the mux: mkvmerge takes the joined video and the main file's other tracks ----
-    say("Writing the new file", 30);
-    std::string order = "1:0";
-    for (const std::int64_t id : m.other_tracks) order += std::format(",0:{}", id);
-    std::vector<std::string> mux = {"mkvmerge", "-o",   output,       "--track-order",  order,
-                                    "-D",       m.path, "--language", "0:" + m.language};
-    if (!m.track_name.empty()) mux.insert(mux.end(), {"--track-name", "0:" + m.track_name});
+    // ---- every other track, the chapters and the attachments taken out of the main file ----
+    // The new file is built from files only: nothing is passed through from
+    // the main file's container.
+    say("Taking the other tracks out of the main file", 27);
+    const TrackInfo *video = nullptr;
+    std::vector<std::pair<const TrackInfo *, std::string>> taken; // a track and the file it is in
+    {
+        std::vector<std::string> extract = {"mkvextract", m.path, "tracks"};
+        for (const TrackInfo &t : m.tracks) {
+            if (t.id == m.video_track) {
+                video = &t;
+                continue;
+            }
+            const auto extension = extension_for(t);
+            if (!extension)
+                return tidy(), stop(std::format("Track {} ({}) cannot be taken out as a file.", t.id, t.codec_id));
+            taken.emplace_back(&t, work(std::format("track_{}.{}", t.id, *extension)));
+            extract.push_back(std::format("{}:{}", t.id, taken.back().second));
+        }
+        if (!video) return tidy(), stop("The main file's video track is not in its list of tracks.");
+        if (!taken.empty()) {
+            const Captured done = run_capture(extract, cancel);
+            if (cancel && cancel->load()) return tidy(), stop("stopped");
+            if (!done.ok) return tidy(), stop("mkvextract could not take the tracks out: " + py::strip(done.out));
+            for (const auto &[track, file] : taken)
+                if (!py::getsize(file))
+                    return tidy(),
+                           stop(std::format("mkvextract wrote nothing for track {} ({}).", track->id, track->codec_id));
+        }
+    }
+    std::string chapters_file;
+    if (const Captured xml = run_capture({"mkvextract", m.path, "chapters"}, cancel);
+        xml.ok && !py::is_blank(xml.out)) {
+        chapters_file = work("chapters.xml");
+        std::unique_ptr<std::FILE, Closer> out(std::fopen(chapters_file.c_str(), "wb"));
+        if (!out || std::fwrite(xml.out.data(), 1, xml.out.size(), out.get()) != xml.out.size())
+            return tidy(), stop(std::format("cannot write {}", chapters_file));
+    }
+    std::vector<std::string> attached;
+    if (!m.attachments.empty()) {
+        std::vector<std::string> extract = {"mkvextract", m.path, "attachments"};
+        for (const Attachment &a : m.attachments) {
+            attached.push_back(work(std::format("attachment_{}", a.id)));
+            extract.push_back(std::format("{}:{}", a.id, attached.back()));
+        }
+        const Captured done = run_capture(extract, cancel);
+        if (!done.ok) return tidy(), stop("mkvextract could not take the attachments out: " + py::strip(done.out));
+    }
+
+    // ---- the mux: mkvmerge builds the new file from the joined video and those files ----
+    say("Writing the new file", 32);
+    // A track is given what the main file states of it, and only that: a
+    // flag the main file does not state is not stated here either.
+    const auto described = [&](std::vector<std::string> &to, const TrackInfo &t) {
+        const json stated = json::parse(t.properties, nullptr, false);
+        to.insert(to.end(), {"--language", "0:" + (t.language_ietf.empty() ? t.language : t.language_ietf),
+                             "--track-name", "0:" + t.name, "--compression", t.zlib ? "0:zlib" : "0:none"});
+        const std::pair<const char *, const char *> flags[] = {
+            {"default_track", "--default-track-flag"},          {"forced_track", "--forced-display-flag"},
+            {"enabled_track", "--track-enabled-flag"},          {"flag_hearing_impaired", "--hearing-impaired-flag"},
+            {"flag_visual_impaired", "--visual-impaired-flag"}, {"flag_original", "--original-flag"},
+            {"flag_commentary", "--commentary-flag"},           {"flag_text_descriptions", "--text-descriptions-flag"}};
+        for (const auto &[key, option] : flags)
+            if (stated.is_object() && stated.contains(key) && stated[key].is_boolean())
+                to.insert(to.end(), {option, stated[key].get<bool>() ? "0:yes" : "0:no"});
+        // how the picture is to be shown, where the main file says
+        const std::pair<const char *, const char *> numbers[] = {
+            {"color_range", "--color-range"},
+            {"color_matrix_coefficients", "--color-matrix-coefficients"},
+            {"color_primaries", "--color-primaries"},
+            {"color_transfer_characteristics", "--color-transfer-characteristics"},
+            {"stereo_mode", "--stereo-mode"}};
+        for (const auto &[key, option] : numbers)
+            if (stated.is_object() && stated.contains(key) && stated[key].is_number_integer())
+                to.insert(to.end(), {option, std::format("0:{}", stated[key].get<std::int64_t>())});
+        if (t.type == "video" && stated.is_object() && stated.contains("display_dimensions") &&
+            stated["display_dimensions"].is_string())
+            to.insert(to.end(), {"--display-dimensions", "0:" + stated["display_dimensions"].get<std::string>()});
+    };
+    // the tracks in the main file's order: the joined video is file 0, the others follow as taken
+    std::string order;
+    for (const TrackInfo &t : m.tracks) {
+        std::size_t file = 0;
+        for (std::size_t i = 0; i < taken.size(); i++)
+            if (taken[i].first == &t) file = i + 1;
+        order += std::format("{}{}:0", order.empty() ? "" : ",", file);
+    }
+    std::vector<std::string> mux = {"mkvmerge", "-o", output, "--track-order", order};
+    if (!m.title.empty()) mux.insert(mux.end(), {"--title", m.title});
+    described(mux, *video);
     mux.insert(mux.end(), {"--default-duration", std::format("0:{}ns", m.frame_duration_ns), "--timestamps",
                            "0:" + times, joined});
+    for (const auto &[track, file] : taken) {
+        described(mux, *track);
+        // A sound track that starts late in the main file starts as late here.
+        // (A subtitle file carries its own times.)
+        if (track->type == "audio" && track->start_ns != 0)
+            mux.insert(
+                mux.end(),
+                {"--sync", std::format("0:{}", py::round_half_even(static_cast<double>(track->start_ns) / 1e6))});
+        mux.push_back(file);
+    }
+    if (!chapters_file.empty()) mux.insert(mux.end(), {"--chapters", chapters_file});
+    for (std::size_t i = 0; i < attached.size(); i++) {
+        const Attachment &a = m.attachments[i];
+        mux.insert(mux.end(), {"--attachment-name", a.name, "--attachment-mime-type", a.content_type});
+        if (!a.description.empty()) mux.insert(mux.end(), {"--attachment-description", a.description});
+        mux.insert(mux.end(), {"--attach-file", attached[i]});
+    }
     const Captured muxed = run_capture(mux, cancel);
     tidy();
     const auto reject = [&](std::string name, std::string text) {
@@ -287,7 +394,32 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
     outcome.findings.push_back(
         {"Frame count and times", Verdict::Pass,
          std::format("{} frames, each shown at the time the main file shows its frame.", total)});
-    // the video track says of itself what the main file's says
+    // every track says of itself what the main file's says, and starts when it starts there
+    if (made->tracks.size() != m.tracks.size())
+        return reject("Track details", std::format("The new file has {} tracks, the main file {}.", made->tracks.size(),
+                                                   m.tracks.size()));
+    for (std::size_t i = 0; i < m.tracks.size(); i++)
+        if (!(made->tracks[i] == m.tracks[i])) {
+            // which of the things stated differ
+            const json was = json::parse(m.tracks[i].properties, nullptr, false),
+                       is = json::parse(made->tracks[i].properties, nullptr, false);
+            std::string differing;
+            if (was.is_object() && is.is_object()) {
+                json keys = was;
+                keys.update(is);
+                for (const auto &[key, unused] : keys.items()) {
+                    const std::string a = was.contains(key) ? was[key].dump() : "(not stated)",
+                                      b = is.contains(key) ? is[key].dump() : "(not stated)";
+                    if (a != b)
+                        differing += std::format("{}{}: {} in the main file, {} in the new file",
+                                                 differing.empty() ? "" : "; ", key, a, b);
+                }
+            }
+            return reject("Track details",
+                          std::format("Track {} ({}) is described differently in the new file: {}.", m.tracks[i].id,
+                                      m.tracks[i].type, differing.empty() ? "its kind" : differing));
+        }
+    if (made->title != m.title) return reject("Track details", "The new file's title is not the main file's.");
     if (made->frame_duration_ns != m.frame_duration_ns || made->width != m.width || made->height != m.height ||
         made->codec_id != m.codec_id || made->language != m.language || made->track_name != m.track_name ||
         made->other_tracks.size() != m.other_tracks.size())
@@ -300,8 +432,10 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
                 made->language, m.language));
     outcome.findings.push_back(
         {"Track details", Verdict::Pass,
-         std::format("The video track states the main file's own frame duration ({} ns), size, language and name.",
-                     m.frame_duration_ns)});
+         std::format("All {} tracks state of themselves exactly what the main file's state (codec, language, name, "
+                     "flags, shape, first packet's time, everything else it lists); the video track states the main "
+                     "file's own frame duration ({} ns).",
+                     m.tracks.size(), m.frame_duration_ns)});
 
     say("Checking the new file: every frame's picture data", 55);
     std::size_t wrong = total, checked = 0;
@@ -333,9 +467,66 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
             return reject("Other tracks", "The audio or subtitle tracks are not the main file's, bit for bit.");
         outcome.findings.push_back(
             {"Other tracks", Verdict::Pass,
-             std::format("All {} other track(s) are the main file's, bit for bit (they were never cut).",
-                         m.other_tracks.size())});
+             std::format("All {} other track(s) hold the main file's data, bit for bit.", m.other_tracks.size())});
+
+        // ... and every packet of each is at the time it has in the main file
+        // (a delay kept, nothing drifting): mkvextract's list of times, of both.
+        say("Checking the new file: the other tracks' times", 68);
+        const auto times_of = [&](const std::string &path, const char *tag) -> std::optional<std::vector<std::string>> {
+            std::vector<std::string> args = {"mkvextract", path, "timestamps_v2"}, files, texts;
+            for (const std::int64_t id : m.other_tracks) {
+                files.push_back(work(std::format("times_{}_{}.txt", tag, id)));
+                args.push_back(std::format("{}:{}", id, files.back()));
+            }
+            const Captured done = run_capture(args, cancel);
+            for (const std::string &file : files) {
+                std::unique_ptr<std::FILE, Closer> in(std::fopen(file.c_str(), "rb"));
+                std::string text;
+                char block[65536];
+                for (std::size_t n; in && (n = std::fread(block, 1, sizeof block, in.get())) > 0;)
+                    text.append(block, n);
+                std::remove(file.c_str());
+                if (!done.ok || text.empty()) return std::nullopt;
+                texts.push_back(std::move(text));
+            }
+            return texts;
+        };
+        const auto was = times_of(m.path, "main"), is = times_of(output, "new");
+        if (!was || !is)
+            return reject("Other tracks' times", "The packet times of the other tracks could not be read.");
+        std::size_t packets = 0;
+        for (std::size_t i = 0; i < was->size(); i++) {
+            const std::vector<std::string> a = py::splitlines((*was)[i]), b = py::splitlines((*is)[i]);
+            std::size_t at = 0;
+            while (at < a.size() && at < b.size() && a[at] == b[at]) at++;
+            if (at < a.size() || at < b.size())
+                return reject(
+                    "Other tracks' times",
+                    std::format("Track {}: packet {} is at {} ms in the main file and at {} ms in the new file "
+                                "({} packets against {}).",
+                                m.other_tracks[i], at, at < a.size() ? a[at] : "(none)",
+                                at < b.size() ? b[at] : "(none)", a.size() - 1, b.size() - 1));
+            packets += a.size() - 1;
+        }
+        outcome.findings.push_back(
+            {"Other tracks' times", Verdict::Pass,
+             std::format(
+                 "Every one of the {} packets of the other track(s) is at the very time it has in the main file.",
+                 packets)});
     }
+    // the attachments
+    if (made->attachments.size() != m.attachments.size())
+        return reject("Attachments", std::format("The new file has {} attachments, the main file {}.",
+                                                 made->attachments.size(), m.attachments.size()));
+    for (std::size_t i = 0; i < m.attachments.size(); i++)
+        if (made->attachments[i].name != m.attachments[i].name || made->attachments[i].size != m.attachments[i].size ||
+            made->attachments[i].content_type != m.attachments[i].content_type)
+            return reject("Attachments",
+                          std::format("Attachment \"{}\" is not the main file's.", m.attachments[i].name));
+    if (!m.attachments.empty())
+        outcome.findings.push_back(
+            {"Attachments", Verdict::Pass,
+             std::format("The {} attachment(s) are the main file's (name, kind and size).", m.attachments.size())});
     const Captured ch_before = run_capture({"mkvextract", m.path, "chapters", "--simple"}, cancel),
                    ch_after = run_capture({"mkvextract", output, "chapters", "--simple"}, cancel);
     if (ch_before.out != ch_after.out) return reject("Chapters", "The chapters are not the main file's.");

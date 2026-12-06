@@ -73,8 +73,48 @@ Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel)
             std::format("mkvmerge cannot read {}: {}", py::basename(path), data["errors"][0].get<std::string>()));
     if (data.value("container", json::object()).value("type", std::string()) != "Matroska")
         return stop(std::format("{} is not a Matroska file", py::basename(path)));
+    info.title =
+        data.value("container", json::object()).value("properties", json::object()).value("title", std::string());
+    for (const json &a : data.value("attachments", json::array()))
+        info.attachments.push_back({a.value("id", std::int64_t{0}), a.value("size", std::int64_t{0}),
+                                    a.value("file_name", std::string()), a.value("content_type", std::string()),
+                                    a.value("description", std::string())});
+    info.has_tags =
+        !data.value("global_tags", json::array()).empty() || !data.value("track_tags", json::array()).empty();
     for (const json &t : data["tracks"]) {
         const json props = t.value("properties", json::object());
+        {
+            TrackInfo track;
+            track.id = t.value("id", std::int64_t{0});
+            track.type = t.value("type", std::string());
+            track.codec_id = props.value("codec_id", std::string());
+            track.language = props.value("language", std::string("und"));
+            track.language_ietf = props.value("language_ietf", std::string());
+            track.name = props.value("track_name", std::string());
+            track.is_default = props.value("default_track", true);
+            track.forced = props.value("forced_track", false);
+            track.enabled = props.value("enabled_track", true);
+            track.hearing_impaired = props.value("flag_hearing_impaired", false);
+            track.visual_impaired = props.value("flag_visual_impaired", false);
+            track.original = props.value("flag_original", false);
+            track.commentary = props.value("flag_commentary", false);
+            track.text_descriptions = props.value("flag_text_descriptions", false);
+            track.zlib = props.value("content_encoding_algorithms", std::string()).find('0') != std::string::npos;
+            track.start_ns = props.value("minimum_timestamp", std::int64_t{0});
+            track.shape =
+                track.type == "audio"
+                    ? std::format("{} channel(s), {} Hz, {} bits", props.value("audio_channels", 0),
+                                  props.value("audio_sampling_frequency", 0), props.value("audio_bits_per_sample", 0))
+                    : props.value("pixel_dimensions", std::string());
+            json stated = json::object();
+            for (const auto &[key, value] : props.items()) {
+                if (key == "uid" || key == "number" || key.starts_with("tag_") || key == "num_index_entries") continue;
+                if (track.type == "video" && key.starts_with("codec_private")) continue;
+                stated[key] = value;
+            }
+            track.properties = stated.dump();
+            info.tracks.push_back(std::move(track));
+        }
         if (t.value("type", std::string()) == "video" && info.video_track < 0) {
             info.video_track = t.value("id", std::int64_t{0});
             info.codec = t.value("codec", std::string());
@@ -262,6 +302,45 @@ double likeness_db(const std::uint8_t *a, const std::uint8_t *b) {
     if (squares == 0) return 99.0;
     return std::min(99.0, 10.0 * std::log10(255.0 * 255.0 / (squares / static_cast<double>(kSmallPixels))));
 }
+
+} // namespace
+
+std::optional<std::string> extension_for(const TrackInfo &track) {
+    const std::string cid = py::upper_ascii(track.codec_id);
+    const auto has = [&](const char *part) { return cid.find(part) != std::string::npos; };
+    if (track.type == "video") {
+        if (has("V_MPEGH/ISO/HEVC")) return "h265";
+        if (has("V_MPEG4/ISO/AVC")) return "h264";
+        if (has("V_MPEG1") || has("V_MPEG2")) return "mpg";
+        if (has("V_VP9") || has("V_VP8") || has("V_AV1")) return "ivf";
+        return std::nullopt;
+    }
+    if (track.type == "audio") {
+        if (has("A_MS/ACM")) return std::nullopt;
+        if (has("A_TRUEHD")) return "thd";
+        if (has("A_EAC3")) return "eac3";
+        if (has("A_AC3")) return "ac3";
+        if (has("A_DTS")) return "dts";
+        if (has("A_AAC")) return "aac";
+        if (has("A_FLAC")) return "flac";
+        if (has("A_OPUS")) return "opus";
+        if (has("A_VORBIS")) return "ogg";
+        if (has("A_PCM")) return "wav";
+        if (has("A_MPEG")) return "mp3";
+        return std::nullopt;
+    }
+    if (track.type == "subtitles") {
+        if (has("S_TEXT/ASS")) return "ass";
+        if (has("S_TEXT/SSA")) return "ssa";
+        if (has("S_TEXT/UTF8")) return "srt";
+        if (has("S_HDMV/PGS")) return "sup";
+        if (has("S_VOBSUB")) return "sub";
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+namespace {
 
 bool is_black(const std::uint8_t *a) {
     double sum = 0, squares = 0;
@@ -618,6 +697,32 @@ Result<Report> check(const Request &request, const Progress &progress, const std
                      ? std::format("The piece's {} black frame(s) are black at the very same places in both files.",
                                    main_black)
                      : std::string("Neither file has a black frame in the piece."));
+    }
+
+    // ---- the main file's other tracks: each is taken out and put into the new file anew ----
+    {
+        std::string list, cannot;
+        int delayed = 0;
+        for (const TrackInfo &t : m.tracks) {
+            if (t.id == m.video_track) continue;
+            if (!extension_for(t))
+                cannot += std::format("{}track {} ({} {})", cannot.empty() ? "" : ", ", t.id, t.type, t.codec_id);
+            delayed += t.type == "audio" && t.start_ns != 0;
+            list += std::format("{}{} {} [{}] starting at {:.3f} ms", list.empty() ? "" : "; ", t.type, t.codec_id,
+                                t.language, static_cast<double>(t.start_ns) / 1e6);
+        }
+        if (!cannot.empty())
+            find("Other tracks", Verdict::Fail,
+                 "Cannot be taken out of the main file as a file of its own and put back: " + cannot + ".");
+        else if (!list.empty())
+            find(
+                "Other tracks", Verdict::Pass,
+                std::format("{} other track(s), each taken out whole and put into the new file at its own start{}: {}.",
+                            m.tracks.size() - 1, delayed ? " (a delay is kept)" : "", list));
+        if (m.has_tags)
+            find(
+                "Tags", Verdict::Note,
+                "The main file has tags; they are not carried into the new file (mkvmerge writes its own statistics).");
     }
 
     // what lies just outside the replacement's stretch, for the record
