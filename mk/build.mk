@@ -86,7 +86,10 @@ libs: $(BUILD)/ffmpeg/.installed
 include mk/zlib.mk
 include mk/expat.mk
 include mk/ffmpeg.mk
+include mk/chromaprint.mk
+include mk/torch.mk
 include mk/modules.mk
+include mk/gpu.mk
 include mk/gui.mk
 include mk/test.mk
 include mk/check.mk

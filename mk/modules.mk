@@ -24,7 +24,9 @@ $(BUILD)/base/tomlc17.o: $(LIBS)/tomlc17/tomlc17.c
 $(eval $(call our_module,base,-isystem $(LIBS)/tomlc17 $(EXPAT_INC) -isystem $(ZLIB_SRC),))
 
 # ---- media ----
-$(eval $(call our_module,media,,))
+# (Chromaprint: audio fingerprints, src/media/chromaprint.cpp; its objects go in this library)
+media_EXTRA := $(CHROMAPRINT_OBJS)
+$(eval $(call our_module,media,$(CHROMAPRINT_INC) $(JSON_INC),))
 
 # ---- app ----
 $(eval $(call our_module,app,,))
@@ -44,9 +46,12 @@ OUR_LIBS := $(TOOL_LIBS) $(app_LIB) $(media_LIB) $(base_LIB)
 
 # -rdynamic keeps our function names in the program, so the crash handler's
 # call stack (src/base/crash.cpp) names them even in a stripped release build.
-$(BUILD)/bin/rtk: $(cli_OBJS) $(OUR_LIBS)
+# What of FFmpeg our programs link: libavutil (Chromaprint's FFT).
+FFMPEG_LINK = $$($(FFMPEG_PC) pkg-config --static --libs libavutil)
+
+$(BUILD)/bin/rtk: $(cli_OBJS) $(OUR_LIBS) $(BUILD)/ffmpeg/.installed
 	@mkdir -p $(BUILD)/bin
-	$(CXX) $(SANITIZE) -rdynamic -o $@ $(cli_OBJS) $(OUR_LIBS) $(ZLIB_LIB) -lpthread
+	$(CXX) $(SANITIZE) -rdynamic -o $@ $(cli_OBJS) $(OUR_LIBS) $(FFMPEG_LINK) $(ZLIB_LIB) -lpthread
 ifeq ($(MODE),release)
 	strip $@
 endif

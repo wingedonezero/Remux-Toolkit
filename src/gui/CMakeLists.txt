@@ -9,6 +9,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(PkgConfig REQUIRED)
+
+# our FFmpeg only (static): what our modules link of it (libavutil, for Chromaprint's FFT)
+set(ENV{PKG_CONFIG_PATH} "${FFMPEG_PKGCONFIG}")
+set(ENV{PKG_CONFIG_LIBDIR} "${FFMPEG_PKGCONFIG}")
+unset(FF_FOUND CACHE)
+pkg_check_modules(FF REQUIRED libavutil)
 
 # A tool's page: its files in tools/<id>/, listed here, and one line in
 # ToolPages.cpp.
@@ -34,4 +41,4 @@ separate_arguments(SANITIZE_FLAGS UNIX_COMMAND "${SANITIZE}")
 target_compile_options(remux-toolkit PRIVATE -Wall -Wextra -Wconversion -Wshadow -Wnon-virtual-dtor -Werror ${SANITIZE_FLAGS})
 # -rdynamic: function names for the crash handler's call stack
 target_link_options(remux-toolkit PRIVATE ${SANITIZE_FLAGS} -rdynamic)
-target_link_libraries(remux-toolkit PRIVATE Qt6::Widgets ${OUR_LIBS} pthread)
+target_link_libraries(remux-toolkit PRIVATE Qt6::Widgets ${OUR_LIBS} ${FF_STATIC_LDFLAGS} pthread)

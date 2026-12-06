@@ -24,11 +24,18 @@ enum class Msg : int {
     FolderNotMade = 123,
     FolderNotCleared = 124,
     XmlUnreadable = 125,
+    SharedMemoryFailed = 126,
     Cancelled = 130, // the user stopped it
 
     // 200: processes and external tools
     ProcessStartFailed = 200,
     ToolNotFound = 203,
+
+    // 300: the GPU worker
+    GpuWorkerMissing = 300, // rtk-gpu is not next to the app (built without torch)
+    GpuWorkerFailed = 301,
+    GpuWorkerCrashed = 302,
+    GpuWorkerBadMessage = 303,
 };
 
 constexpr int number(Msg m) {

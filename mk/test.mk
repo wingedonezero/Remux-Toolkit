@@ -22,9 +22,9 @@ $(BUILD)/unit/%.o: $(ROOT)/tests/unit/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(OUR_CXXFLAGS) -I$(ROOT)/tests/unit $(JSON_INC) -MMD -MP -c $< -o $@
 
-$(BUILD)/bin/rtk-unit: $(UNIT_OBJS) $(OUR_LIBS) $(ZLIB_LIB)
+$(BUILD)/bin/rtk-unit: $(UNIT_OBJS) $(OUR_LIBS) $(ZLIB_LIB) $(BUILD)/ffmpeg/.installed
 	@mkdir -p $(BUILD)/bin
-	$(CXX) $(SANITIZE) -o $@ $(UNIT_OBJS) $(OUR_LIBS) $(ZLIB_LIB) -lpthread
+	$(CXX) $(SANITIZE) -o $@ $(UNIT_OBJS) $(OUR_LIBS) $(FFMPEG_LINK) $(ZLIB_LIB) -lpthread
 
 .PHONY: check unit
 unit: $(BUILD)/bin/rtk-unit
