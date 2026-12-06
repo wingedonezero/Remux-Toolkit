@@ -179,8 +179,9 @@ SegmentReplacerPage::SegmentReplacerPage(const ToolContext &context, QWidget *pa
     replace_ = new QPushButton(QStringLiteral("Replace"));
     replace_->setToolTip(QStringLiteral(
         "Makes the new file from the last check (only when nothing in it failed), then checks the new file against\n"
-        "the two sources. If any check fails, the new file is removed. Needs free space for the video twice over:\n"
-        "a work copy in the app's temp folder, and the new file."));
+        "the two sources. If any check fails, the new file is removed. Every track is first taken out of the main\n"
+        "file into the app's temp folder (temp/segment_replacer) and the new file is built from those files alone.\n"
+        "Needs free space for the main file twice over: the work files, removed when done, and the new file."));
     replace_->setEnabled(false);
     connect(replace_, &QPushButton::clicked, this, [this] { startReplace(); });
     stop_ = new QPushButton(QStringLiteral("Stop"));

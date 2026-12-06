@@ -78,18 +78,33 @@ maintainer (2026-12-06):
 - **Our own cut** (`replace.cpp`): the video comes out of each file as an
   H.264 stream (our ffmpeg, copied, not re-encoded), is cut into frames by
   Disc-Remuxer's cutter (`libs/discparse`), and the frames are joined:
-  main's before, the replacement's piece, main's after. mkvmerge only packs
-  the joined video with the main file's other tracks, each frame at the time
-  the main file shows its frame; mkvpropedit then sets the track's frame
-  duration to the main file's own figure (mkvmerge rounds it otherwise).
+  main's before, the replacement's piece, main's after.
+- **The new file is built from files only** (maintainer, 2026-12-06: "my
+  other tools build fresh MKVs, they don't trust the old ones"). Every other
+  track is taken out of the main file with mkvextract, as are the chapters
+  (XML) and the attachments; mkvmerge builds the new file from the joined
+  video and those files, nothing passed through from the main file's
+  container. Each track is given what the main file states of it (language,
+  name, flags, colour and display figures, compression), the video each
+  frame's time from the main file, and a sound track that starts late there
+  the same delay (`--sync`, from its first packet's time). mkvpropedit then
+  sets the video track's frame duration to the main file's own figure
+  (mkvmerge rounds it otherwise).
 - **Checked after** against both sources: frame count and every frame's
   time; every frame's stored picture data (MD5) against the source frame it
-  should be; the track's details; every other track's packets; the chapters;
-  and, when asked (on by default), every frame of all three files decoded and
-  the pictures compared. A new file that fails is removed.
+  should be; every track's description, property by property, against the
+  main file's; every other track's data, bit for bit; every packet of every
+  other track at the very time it has in the main file (so a delay is
+  proven kept, and nothing drifts); the attachments; the chapters; and,
+  when asked (on by default), every frame of all three files decoded and the
+  pictures compared. A new file that fails is removed.
+- Tags of the main file are not carried (a note in the check says so when
+  it has any). A track mkvextract cannot write as a file mkvmerge reads back
+  (A_MS/ACM, an unknown codec) fails the check.
 - The originals are only read. The new file goes next to the main file and
-  never over an existing one. The one work file (the joined video) is in
-  `temp/segment_replacer/` and removed when done.
+  never over an existing one. The work files (the joined video, each track taken out, the
+  chapters, the attachments) are in `temp/segment_replacer/` and removed
+  when done.
 - A replacement whose track does not state its frame duration is judged by
   its frames' own times; a main file that does not is refused.
 
