@@ -1,0 +1,129 @@
+#include "MainWindow.h"
+
+#include <utility>
+
+#include <QAction>
+#include <QAbstractSpinBox>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QCoreApplication>
+#include <QDir>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QPushButton>
+#include <QTabWidget>
+
+#include "ToolPages.h"
+#include "app/catalog.h"
+#include "base/log.h"
+
+namespace {
+
+QString qs(std::string_view text) {
+    return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+}
+
+} // namespace
+
+MainWindow::MainWindow(rtk::Folders folders, QWidget *parent) : QMainWindow(parent), folders_(std::move(folders)) {
+    setWindowTitle(QStringLiteral("Remux-Toolkit"));
+    resize(1400, 900);
+
+    tabs_ = new QTabWidget(this);
+    tabs_->setTabsClosable(true);
+    tabs_->setMovable(true);
+    connect(tabs_, &QTabWidget::tabCloseRequested, this, [this](int index) { closeTab(index); });
+    setCentralWidget(tabs_);
+
+    QMenu *menu = menuBar()->addMenu(QStringLiteral("&Tools"));
+    for (const rtk::ToolInfo &tool : rtk::tools()) {
+        // a & in a title is a letter of the title, not a shortcut mark
+        QString title = qs(tool.title).replace(QLatin1Char('&'), QStringLiteral("&&"));
+        const bool available = tool.ported && hasToolPage(tool.id);
+        if (!available) title += QStringLiteral("  (not ported yet)");
+        QAction *action = menu->addAction(title);
+        action->setObjectName(qs(tool.id));
+        action->setEnabled(available);
+        connect(action, &QAction::triggered, this, [this, &tool] { openTool(tool); });
+    }
+}
+
+MainWindow::~MainWindow() = default;
+
+bool MainWindow::openTool(const rtk::ToolInfo &tool) {
+    if (auto found = open_.find(tool.id); found != open_.end()) {
+        tabs_->setCurrentWidget(found->second);
+        return true;
+    }
+    if (!hasToolPage(tool.id)) return false;
+    ToolContext context{&tool, folders_.settings_file(tool.id), folders_.tool_temp(tool.id)};
+    // whatever an earlier run left behind (a crash, a power cut) goes first
+    if (auto r = rtk::empty_folder(context.tempFolder); !r) rtk::log_error(r.error());
+    ToolPage *page = makeToolPage(context, tabs_);
+    if (!page) return false;
+    tabs_->setCurrentIndex(tabs_->addTab(page, qs(tool.tab)));
+    open_.emplace(std::string(tool.id), page);
+    rtk::log_app("tool opened: {}", tool.id);
+    return true;
+}
+
+void MainWindow::clickButtons(const QStringList &steps) {
+    QWidget *page = tabs_->currentWidget();
+    if (!page) return;
+    for (const QString &step : steps) {
+        const QString what = step.section(QLatin1Char(' '), 0, 0), rest = step.section(QLatin1Char(' '), 1);
+        const int n = rest.section(QLatin1Char('='), 0, 0).toInt();
+        const QString value = rest.section(QLatin1Char('='), 1);
+        if (what == QStringLiteral("click")) {
+            for (QPushButton *button : page->findChildren<QPushButton *>())
+                if (button->text() == rest) button->click();
+        } else if (what == QStringLiteral("fill")) {
+            const auto boxes = page->findChildren<QLineEdit *>(Qt::FindChildrenRecursively);
+            QList<QLineEdit *> plain; // not the text box inside a number box
+            for (QLineEdit *box : boxes)
+                if (!qobject_cast<QAbstractSpinBox *>(box->parentWidget())) plain.append(box);
+            if (n >= 0 && n < plain.size()) plain[n]->setText(value);
+        } else if (what == QStringLiteral("select")) {
+            const auto lists = page->findChildren<QComboBox *>();
+            if (n >= 0 && n < lists.size()) lists[n]->setCurrentIndex(value.toInt());
+        }
+        QCoreApplication::processEvents();
+    }
+}
+
+void MainWindow::saveScreenshots(const QString &folder) {
+    QDir().mkpath(folder);
+    for (const auto &[id, page] : open_) {
+        tabs_->setCurrentWidget(page);
+        QCoreApplication::processEvents();
+        page->grab().save(QStringLiteral("%1/%2.png").arg(folder, qs(id)));
+        // a page with tabs of its own: each of them too
+        if (auto *inner = page->findChild<QTabWidget *>()) {
+            for (int i = 1; i < inner->count(); i++) {
+                inner->setCurrentIndex(i);
+                QCoreApplication::processEvents();
+                page->grab().save(QStringLiteral("%1/%2-%3.png").arg(folder, qs(id)).arg(i + 1));
+            }
+            inner->setCurrentIndex(0);
+        }
+    }
+}
+
+void MainWindow::closeTab(int index) {
+    auto *page = qobject_cast<ToolPage *>(tabs_->widget(index));
+    if (!page) return;
+    const ToolContext context = page->context();
+    page->saveSettings();
+    page->shutdown();
+    tabs_->removeTab(index);
+    open_.erase(std::string(context.tool->id));
+    delete page; // now, not when Qt next gets round to it: the tool's memory is given back here
+    if (auto r = rtk::empty_folder(context.tempFolder); !r) rtk::log_error(r.error());
+    rtk::log_app("tool closed: {}", context.tool->id);
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    while (tabs_->count() > 0) closeTab(0);
+    event->accept();
+}
