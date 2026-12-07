@@ -209,6 +209,11 @@ is held against the Python code by `tests/test_crc_tool.py`,
   compared like any other. The Python tool's MFCC and Perceptual Hash
   modes leave such a pair out, but only when an earlier run in the same window
   happened to keep both lengths.
+- **`video_renamer`, two files matched to one episode** are both marked
+  Conflict and neither is renamed (maintainer, 2026-12-06). The Python tool
+  shows both as Matched and renames both, which gives one a wrong name when
+  they are in different folders. It cannot happen in the correlation mode,
+  where a reference is taken once.
 - **`video_renamer`, the page**: the language box is there for the sound modes
   only (the Python window has the code for it, not connected); files can be
   renamed once the run has ended, not in the middle of it; a run that was

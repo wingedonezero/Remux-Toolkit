@@ -453,6 +453,9 @@ struct Run {
     void matches(const std::string &remux, const std::vector<Match> &list) const {
         if (events.match_list) events.match_list(remux, list);
     }
+    void contested(const std::string &ref, const std::vector<std::string> &by) const {
+        if (events.contested_ref) events.contested_ref(ref, by);
+    }
     void unused(const std::string &ref) const {
         if (events.unused_ref) events.unused_ref(ref);
     }
@@ -564,7 +567,7 @@ void run_fingerprints(const Run &run, const std::string &analysing, int analysin
     if (run.stopped()) return;
     run.progress(failed.empty() ? "Comparing fingerprints..." : "Comparing pairs...", analysing_share);
 
-    std::vector<bool> used(n_refs, false);
+    std::vector<std::vector<std::string>> taken_by(n_refs); // the remux files each reference was matched to
     const bool any_ref = std::any_of(fps.begin(), fps.begin() + static_cast<std::ptrdiff_t>(n_refs),
                                      [](const auto &f) { return f.has_value(); });
     std::vector<std::size_t> without;
@@ -584,14 +587,17 @@ void run_fingerprints(const Run &run, const std::string &analysing, int analysin
         }
         std::stable_sort(list.begin(), list.end(),
                          [](const auto &a, const auto &b) { return a.first.score > b.first.score; });
-        if (!list.empty() && list.front().first.score >= run.settings.threshold) used[list.front().second] = true;
+        if (!list.empty() && list.front().first.score >= run.settings.threshold)
+            taken_by[list.front().second].push_back(run.remuxes[m]);
         std::vector<Match> sorted;
         for (auto &entry : list) sorted.push_back(std::move(entry.first));
         run.matches(run.remuxes[m], sorted);
     }
     for (const std::size_t m : without) run.matches(run.remuxes[m], {});
     for (std::size_t r = 0; r < n_refs; r++)
-        if (!used[r]) run.unused(run.references[r]);
+        if (taken_by[r].size() > 1) run.contested(run.references[r], taken_by[r]);
+    for (std::size_t r = 0; r < n_refs; r++)
+        if (taken_by[r].empty()) run.unused(run.references[r]);
 }
 
 } // namespace

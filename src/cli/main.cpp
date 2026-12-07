@@ -811,6 +811,9 @@ int cmd_video_renamer(const Args &args) {
             for (const auto &m : matches) list.push_back({{"ref", m.ref}, {"score", m.score}, {"info", m.info}});
             events.push_back({{"type", "match_list"}, {"remux", remux}, {"matches", list}});
         };
+        on.contested_ref = [&](const std::string &ref, const std::vector<std::string> &by) {
+            events.push_back({{"type", "contested_ref"}, {"ref", ref}, {"remuxes", by}});
+        };
         on.unused_ref = [&](const std::string &ref) { events.push_back({{"type", "unused_ref"}, {"ref", ref}}); };
         const auto cache = renamer::make_cache();
         const auto done =

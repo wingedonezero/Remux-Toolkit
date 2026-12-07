@@ -69,6 +69,10 @@ struct Events {
     std::function<void(const std::string &message, int percent)> progress;
     // A remux file and the references it was held against, best first; none: nothing to hold it against.
     std::function<void(const std::string &remux, const std::vector<Match> &matches)> match_list;
+    // A reference two or more remux files were matched to: at most one of them
+    // can be right, so none is to be renamed without a look. After their
+    // match_lists. (Not in the correlation mode, where a reference is taken once.)
+    std::function<void(const std::string &ref, const std::vector<std::string> &remuxes)> contested_ref;
     // A reference file no remux file took.
     std::function<void(const std::string &ref)> unused_ref;
 };

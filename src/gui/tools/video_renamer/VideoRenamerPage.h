@@ -40,6 +40,7 @@ class VideoRenamerPage : public ToolPage {
     void setBusy(bool busy);
     void startMatching();
     void addMatches(const std::string &remux, const std::vector<rtk::video_renamer::Match> &matches, double threshold);
+    void markContested(const std::string &reference, const std::vector<std::string> &remuxes);
     void addUnused(const std::string &reference);
     void renameMatched();
 

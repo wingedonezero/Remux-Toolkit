@@ -118,6 +118,22 @@ def test_correlation_leaves_a_stranger_unmatched(our_run):
     assert unused == []
 
 
+@pytest.mark.parametrize("mode", [pytest.param("correlation", marks=needs_gpu), *MODES])
+def test_an_episode_claimed_twice_is_said(mode, our_run):
+    """Every reference that two files were matched to, with those files, and no other."""
+    events = our_run(mode)
+    claims: dict[str, list[str]] = {}
+    for e in events:
+        if e["type"] == "match_list" and e["matches"] and e["matches"][0]["score"] >= 0.75:
+            claims.setdefault(e["matches"][0]["ref"], []).append(e["remux"])
+    said = {e["ref"]: e["remuxes"] for e in events if e["type"] == "contested_ref"}
+    assert said == {ref: files for ref, files in claims.items() if len(files) > 1}
+    if mode == "mfcc":  # the file that is none of the episodes is taken for one of them
+        assert any(Path(f).name == "DISC1_t05.mkv" for files in said.values() for f in files)
+    if mode == "correlation":
+        assert not said
+
+
 def test_a_gpu_worker_that_fails_is_said(season, home, tmp_path):
     """The run ends with the error: it is not followed by "Matching complete"."""
     # the programs without the GPU worker next to them

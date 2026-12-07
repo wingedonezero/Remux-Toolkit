@@ -37,7 +37,8 @@ namespace renamer = rtk::video_renamer;
 
 namespace {
 
-constexpr int kPathRole = Qt::UserRole; // a row's file, as the bytes the disk has for its name
+constexpr int kPathRole = Qt::UserRole;       // a row's file, as the bytes the disk has for its name
+constexpr int kRenameRole = Qt::UserRole + 1; // a file's row: whether it is to be renamed
 
 QString qs(std::string_view text) {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
@@ -50,6 +51,9 @@ QString fileName(const std::string &path) {
 }
 std::string pathOf(const QTreeWidgetItem *item) {
     return item->data(0, kPathRole).toByteArray().toStdString();
+}
+bool toRename(const QTreeWidgetItem *row) {
+    return row->childCount() > 0 && row->data(0, kRenameRole).toBool();
 }
 void setPath(QTreeWidgetItem *item, const std::string &path) {
     item->setData(0, kPathRole, QByteArray(path.data(), static_cast<qsizetype>(path.size())));
@@ -231,7 +235,8 @@ VideoRenamerPage::VideoRenamerPage(const ToolContext &context, QWidget *parent)
     rename_ = button(QStringLiteral("Rename Matched Files"),
                      QStringLiteral("Gives every file marked Matched the name of its reference, keeping its own "
                                     "extension and folder. You are asked first.\n"
-                                    "A file is never renamed onto one that is already there."),
+                                    "Files marked Conflict are left alone, and a file is never renamed onto one that "
+                                    "is already there."),
                      &VideoRenamerPage::renameMatched);
     layout->addLayout(buttons);
 
@@ -246,11 +251,12 @@ VideoRenamerPage::VideoRenamerPage(const ToolContext &context, QWidget *parent)
     results_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     for (int column = 1; column < 4; column++)
         results_->header()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
-    results_->setToolTip(
-        QStringLiteral("One row a file to rename, with the reference it was matched to under it.\n"
-                       "Green, Matched: will be renamed. Red, Unmatched: no reference scored high enough.\n"
-                       "Grey, Unused: a reference no file was matched to. Hover a file to see every reference's "
-                       "score."));
+    results_->setToolTip(QStringLiteral(
+        "One row a file to rename, with the reference it was matched to under it.\n"
+        "Green, Matched: will be renamed. Red, Unmatched: no reference scored high enough.\n"
+        "Orange, Conflict: another file was matched to the same reference. At most one can be right, so neither is\n"
+        "renamed; hover to see which. Correlation mode, or a higher Min Confidence, usually settles it.\n"
+        "Grey, Unused: a reference no file was matched to. Hover a file to see every reference's score."));
     layout->addWidget(results_, 1);
 
     auto *bottom = new QHBoxLayout;
@@ -378,7 +384,7 @@ void VideoRenamerPage::setBusy(bool busy) {
     stop_->setEnabled(busy);
     // only a finished run can be renamed: the files are not being read any more
     bool matched = false;
-    for (int i = 0; i < results_->topLevelItemCount(); i++) matched |= results_->topLevelItem(i)->childCount() > 0;
+    for (int i = 0; i < results_->topLevelItemCount(); i++) matched |= toRename(results_->topLevelItem(i));
     rename_->setEnabled(!busy && matched);
 }
 
@@ -421,6 +427,9 @@ void VideoRenamerPage::startMatching() {
             events.match_list = [&](const std::string &remux, const std::vector<renamer::Match> &matches) {
                 post([this, remux, matches, threshold = run.threshold] { addMatches(remux, matches, threshold); });
             };
+            events.contested_ref = [&](const std::string &ref, const std::vector<std::string> &by) {
+                post([this, ref, by] { markContested(ref, by); });
+            };
             events.unused_ref = [&](const std::string &ref) { post([this, ref] { addUnused(ref); }); };
             if (const auto done = renamer::run_matching(refs, files, run, *cache, events, &cancel); !done) {
                 rtk::log_error(done.error());
@@ -439,6 +448,7 @@ void VideoRenamerPage::addMatches(const std::string &remux, const std::vector<re
     setPath(row, remux);
     row->setForeground(0, QBrush(Qt::black));
     const bool matched = !matches.empty() && matches.front().score >= threshold;
+    row->setData(0, kRenameRole, matched);
     row->setText(3, matched ? QStringLiteral("Matched") : QStringLiteral("Unmatched"));
     row->setBackground(0, QBrush(matched ? QColor(144, 238, 144) : QColor(255, 182, 193)));
 
@@ -464,6 +474,29 @@ void VideoRenamerPage::addMatches(const std::string &remux, const std::vector<re
     row->setExpanded(true);
 }
 
+// Several files matched to one reference: one of them at most is that episode.
+void VideoRenamerPage::markContested(const std::string &reference, const std::vector<std::string> &remuxes) {
+    // the rows first: a row moves when what the list is sorted by changes
+    std::vector<QTreeWidgetItem *> rows;
+    for (int i = 0; i < results_->topLevelItemCount(); i++)
+        if (std::find(remuxes.begin(), remuxes.end(), pathOf(results_->topLevelItem(i))) != remuxes.end())
+            rows.push_back(results_->topLevelItem(i));
+    for (QTreeWidgetItem *row : rows) {
+        const std::string mine = pathOf(row);
+        QString others;
+        for (const std::string &other : remuxes)
+            if (other != mine) others += QStringLiteral("\n    ") + fileName(other);
+        row->setData(0, kRenameRole, false);
+        row->setText(3, QStringLiteral("Conflict"));
+        row->setBackground(0, QBrush(QColor(255, 200, 120)));
+        const QString why =
+            QStringLiteral("Not renamed: %1 was also matched to\n%2").arg(fileName(reference), others.mid(1));
+        row->setToolTip(3, why);
+        row->setToolTip(0, why + QStringLiteral("\n\n") + row->toolTip(0));
+        row->child(0)->setToolTip(0, why);
+    }
+}
+
 void VideoRenamerPage::addUnused(const std::string &reference) {
     auto *row = new QTreeWidgetItem(results_);
     row->setText(0, fileName(reference));
@@ -478,7 +511,7 @@ void VideoRenamerPage::renameMatched() {
     std::vector<std::pair<std::string, std::string>> renames;
     for (int i = 0; i < results_->topLevelItemCount(); i++) {
         const QTreeWidgetItem *row = results_->topLevelItem(i);
-        if (row->childCount() == 0) continue;
+        if (!toRename(row)) continue;
         const std::string from = pathOf(row);
         renames.emplace_back(from, renamer::renamed_path(from, pathOf(row->child(0))));
     }
