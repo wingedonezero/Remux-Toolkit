@@ -1,6 +1,4 @@
-
 leftoff.txt
-
 title_1_metadata.json
 
 # Python
@@ -9,4 +7,18 @@ __pycache__/
 *$py.class
 *.so
 .Python
+.venv/
+venv/
 .claude
+
+# Personal, machine-specific Claude instructions (never committed)
+CLAUDE.local.md
+
+# The Python app's own working folders
+/python/config/
+/python/temp/
+
+# Native build: outputs and machine-specific build settings
+/build/
+/dist/
+/local.mk
