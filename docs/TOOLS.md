@@ -136,6 +136,16 @@ maintainer (2026-12-06):
 - A replacement whose track does not state its frame duration is judged by
   its frames' own times; a main file that does not is refused.
 
+**Real pairs kept for it** (maintainer's machine,
+`~/Desktop/Makemkv/Segment Test files/<show>/<episode>/`, each file's CRC-32
+in its name). Run `rtk segment_replacer check` over them when this tool's code
+changes; it only reads. What each must give:
+
+| Pair | Chapter | Main file's frames | Replacement's | What it is a case of |
+|---|---|---|---|---|
+| DanMachi S1E6 | 5 | 27872 to 33637 | 0 to 5765 | the chapters fit whole; a junk chapter after |
+| DanMachi S4E22 | 5 | 30586 to 34045 | 24 to 3483 | black before the scene, the episode's closing black kept, the file's last chapter |
+
 Left for later: H.264 only (HEVC and MPEG-2 need their cutters wired in and
 their own checks); progressive video only; one chapter a run. Held by
 `tests/test_segment_replacer.py` (a made episode and scene; skipped when the
