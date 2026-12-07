@@ -35,6 +35,12 @@ in step with `src/app/catalog.cpp` (a test checks).
 - **Build:** `./build.sh` (debug → `dist/debug/`), `./build.sh release`.
 - **Tests:** `./build.sh test` (debug build, then pytest over `tests/`);
   arguments go to pytest: `./build.sh test -k settings`.
+- **Which tests, when** (maintainer): a tool's tests run when the tool is
+  added or its code changes, and only that tool's (`-k <tool id>`, with
+  `-k app` when the list of tools or the window changed). Shared code
+  (`src/base`, `src/media`, `libs/`): the tools that use what changed. Not the
+  whole suite as a matter of course. Say what a long or heavy run is before
+  starting it, and keep it off most of the machine (`nice`, `taskset`).
 - **Format / lint:** `./build.sh format`, `./build.sh lint`.
 - **Run:** `dist/debug/remux-toolkit` (the window), `dist/debug/rtk tools`.
 - **Look at a page without a screen:** `QT_QPA_PLATFORM=offscreen

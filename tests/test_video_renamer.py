@@ -47,7 +47,8 @@ def reference(script: str, *args) -> object:
 def season(tmp_path_factory) -> Path:
     """Four episodes, the same from another release in the order 3, 1, 4, 2, and one that is none of them."""
     folder = tmp_path_factory.mktemp("season")
-    subprocess.run(["sh", str(REFERENCE / "make_episodes.sh"), str(FFMPEG), str(folder), "40"], check=True)
+    # over a minute: Chromaprint compares pieces of 60 seconds, and a shorter file scores 0 against everything
+    subprocess.run(["sh", str(REFERENCE / "make_episodes.sh"), str(FFMPEG), str(folder), "70"], check=True)
     return folder
 
 
