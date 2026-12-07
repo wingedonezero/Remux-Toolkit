@@ -26,7 +26,8 @@ RATE = 24
 SIZE = "320x180"
 # a picture that moves across the frame, so that every frame is unlike its neighbours
 PICTURE = f"testsrc2=size={SIZE}:rate={RATE},scroll=horizontal=0.02:vertical=0.013"
-X264 = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-x264-params", "keyint=24:min-keyint=24:scenecut=0:open-gop=0"]
+# (good enough that two encodes of one picture are as alike as two of a Blu-ray's, 55 dB or so)
+X264 = ["-c:v", "libx264", "-crf", "8", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-x264-params", "keyint=24:min-keyint=24:scenecut=0:open-gop=0"]
 # the episode: 240 frames, chapters at frames 0, 96 and 168; chapter 2 is the 72 frames to replace
 FIRST, END, TOTAL = 96, 168, 240
 BLACK = 4  # the chapter opens on this many black frames, then the picture
@@ -112,11 +113,39 @@ def files(tmp_path_factory) -> dict[str, Path]:
        *X264, still_raw)  # fmt: skip
     still = folder / "still.mkv"
     with_chapters(still_raw, still, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
+    # an episode whose credits (130 to 160) start well into chapter 2 (96 to 167); a scene is made that starts 48 frames
+    # before the chapter does
+    inner_raw = folder / "inner.raw.mkv"
+    sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-t", str(TOTAL / RATE), "-i", PICTURE,
+       "-vf", "drawbox=enable='between(n,130,160)':x=110:y=70:w=100:h=30:color=white:t=fill", *X264, inner_raw)  # fmt: skip
+    inner = folder / "inner.mkv"
+    with_chapters(inner_raw, inner, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
+    small_raw = folder / "small.raw.mkv"
+    sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-t", str(TOTAL / RATE), "-i", PICTURE,
+       "-vf", "drawbox=enable='between(n,100,119)':x=200:y=40:w=24:h=3:color=white:t=fill", *X264, small_raw)  # fmt: skip
+    small_text = folder / "small_text.mkv"
+    with_chapters(small_raw, small_text, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
+    stranger = folder / "stranger.mkv"
+    sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-t", "3", "-i", f"mandelbrot=size={SIZE}:rate={RATE}", *X264, stranger)
+    # an episode with a dark shot right before chapter 2 (72 to 95), where the scene's file has its second of black
+    dim_raw = folder / "dim.raw.mkv"
+    sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-t", str(TOTAL / RATE), "-i", PICTURE,
+       "-vf", "lutyuv=y='16+(val-16)*0.09':u=128:v=128:enable='between(n,72,95)',"
+              "drawbox=enable='between(n,108,155)':x=110:y=70:w=100:h=30:color=white:t=fill", *X264, dim_raw)  # fmt: skip
+    dim = folder / "dim.mkv"
+    with_chapters(dim_raw, dim, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
     held = [k // 12 * 12 for k in range(END - FIRST)]
     marks = ["00:00:00.000", "00:00:03.000"]
     return {
         "folder": folder,
         "still": still,
+        "dim": dim,
+        "after_dim": scene(folder, "after_dim", FIRST, END - FIRST, ["00:00:00.000", "00:00:04.000"], before=24),
+        "inner": inner,
+        "early": scene(folder, "early", 48, END - 48, ["00:00:00.000", "00:00:06.000"], before=24),
+        "opening": scene(folder, "opening", 0, 72, marks, before=24),
+        "small_text": small_text,
+        "stranger": stranger,
         "held": scene(folder, "held", FIRST, END - FIRST, marks, order=held),
         # one of its stills comes a frame late; every other change is where it should be
         "held_late": scene(folder, "held_late", FIRST, END - FIRST, marks, order=[*held[:36], held[35], *held[37:]]),
@@ -141,6 +170,20 @@ def files(tmp_path_factory) -> dict[str, Path]:
     }
 
 
+def ask(what: str, main: Path, *parts, home: Path, suffix: str | None = None, more: list[str] | None = None) -> dict:
+    """`rtk segment_replacer check|run`: each part a scene, or (its options, scene). Of a single part, where it goes and
+    its findings are in the answer itself too."""
+    args = [*(["--suffix", suffix] if suffix else []), *(more or []), str(main)]
+    for part in parts:
+        args += [*map(str, part[0]), str(part[1])] if isinstance(part, tuple) else [str(part)]
+    answer = rtk_tool("segment_replacer", what, *args, home=home)
+    if len(answer.get("parts", [])) == 1:
+        part = answer["parts"][0]
+        answer = {**answer, "main": part["main"], "replacement": part["replacement"], "differing": part["differing"],
+                  "findings": part["findings"] + answer["findings"]}  # fmt: skip
+    return answer
+
+
 def verdicts(answer: dict) -> dict[str, str]:
     return {f["name"]: f["verdict"] for f in answer["findings"]}
 
@@ -157,92 +200,158 @@ def frame_times(file: Path) -> list[str]:
 
 
 def test_check_passes_a_scene_that_fits(files, home):
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files["clean"], home=home)
+    answer = ask("check", files["episode"], (["--chapter", "2"], files["clean"]), home=home)
     found = verdicts(answer)
     assert answer["ready"], answer["findings"]
     assert "fail" not in found.values()
     for name in ("Frame count", "Cut points", "Frame for frame", "Black frames", "Start of the piece", "End of the piece"):
         assert found[name] == "pass", name
-    assert f"frames {FIRST} to {END - 1}" in answer["findings"][0]["text"]
+    assert answer["main"] == [FIRST, END]
     assert found["Left out"] == "note"  # the black second after the scene
     assert not list(files["folder"].glob("episode (*"))  # a check writes nothing
 
 
 def test_check_refuses_a_scene_one_frame_off(files, home):
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files["late"], home=home)
+    answer = ask("check", files["episode"], (["--chapter", "2"], files["late"]), home=home)
     found = verdicts(answer)
     assert not answer["ready"]
-    assert found["Cut points"] == "fail"  # it would fit a frame on, where neither file can be cut
+    assert found["Chapter"] == "fail"  # it fits a frame on, and the chapter's first picture has no partner
+    # and without a chapter to cover: neither file can be cut there
+    assert verdicts(ask("check", files["episode"], files["late"], home=home))["Cut points"] == "fail"
 
 
 def test_check_refuses_a_black_run_of_another_length(files, home):
     """Four black frames, then the picture: three or five in the replacement is not the same piece."""
     for name in ("black3", "black5"):
-        answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files[name], home=home)
+        answer = ask("check", files["episode"], (["--chapter", "2"], files[name]), home=home)
         found = verdicts(answer)
         assert not answer["ready"], name
         assert found["Black frames"] == "fail", name
 
 
 def test_check_refuses_a_scene_of_another_length(files, home):
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files["short"], home=home)
+    answer = ask("check", files["episode"], (["--chapter", "2"], files["short"]), home=home)
     assert not answer["ready"]
-    assert verdicts(answer)["Frame count"] == "fail"
+    assert verdicts(answer)["End of the piece"] == "fail"
 
 
 def test_the_scene_is_found_where_it_is(files, home):
     """A second of black in front and none of the chapter's closing black: as many frames, all a second out of step."""
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "3", files["last"], files["fronted"], home=home)
+    answer = ask("check", files["last"], (["--chapter", "3"], files["fronted"]), home=home)
     assert answer["ready"], answer["findings"]
     assert answer["main"] == [168, 216] and answer["replacement"] == [24, 72]
     text = {f["name"]: f["text"] for f in answer["findings"]}
-    assert "24 frame(s) later" in text["Where it fits"] and "last 24 frame(s) are black" in text["Where it fits"]
+    assert "in chapter 3" in text["Where it fits"]
     assert "24 frame(s) before the piece (all black)" in text["Left out"]
     assert verdicts(answer)["Frame for frame"] == "pass"
 
     made = files["folder"] / "last (clean).mkv"
-    answer = rtk_tool("segment_replacer", "run", "--chapter", "3", "--suffix", " (clean)", files["last"], files["fronted"], home=home)
+    answer = ask("run", files["last"], (["--chapter", "3"], files["fronted"]), home=home, suffix=" (clean)")
     assert answer["run"]["ok"], answer["run"]
     old, scene_frames, new = frame_hashes(files["last"]), frame_hashes(files["fronted"]), frame_hashes(made)
     assert new == old[:168] + scene_frames[24:72] + old[216:]
     assert frame_times(made) == frame_times(files["last"])
 
 
+def test_a_scene_is_found_wherever_it_is(files, home):
+    """No chapter given: a scene that starts and ends between the marks goes where its first picture is."""
+    answer = ask("run", files["inner"], files["early"], home=home, suffix=" (clean)")
+    assert answer["ready"], answer["findings"]
+    assert answer["main"] == [48, 168] and answer["replacement"] == [24, 144]
+    assert "chapters 1 to 2" in {f["name"]: f["text"] for f in answer["findings"]}["Where it fits"]
+    assert answer["run"]["ok"], answer["run"]
+    old, new = frame_hashes(files["inner"]), frame_hashes(files["folder"] / "inner (clean).mkv")
+    assert new == old[:48] + frame_hashes(files["early"])[24:144] + old[168:]
+
+
+def test_a_dark_shot_is_not_black(files, home):
+    """The scene's leading black does not replace the dark picture the episode has before the scene."""
+    answer = ask("check", files["dim"], files["after_dim"], home=home)
+    assert answer["ready"], answer["findings"]
+    assert answer["main"] == [FIRST, END] and answer["replacement"] == [24, 96]
+
+
+def test_the_episode_can_keep_its_own_end_or_start(files, home):
+    """Up to a time, or from one on: cut at the last or first place within it where both files can be cut."""
+    ms = lambda frame: frame * 1000 // RATE  # noqa: E731
+    answer = ask("check", files["inner"], (["--to", ms(150)], files["early"]), home=home)
+    assert answer["ready"] and answer["main"] == [48, 144] and answer["replacement"] == [24, 120]
+    answer = ask("check", files["inner"], (["--from", ms(100)], files["early"]), home=home)
+    assert answer["ready"] and answer["main"] == [120, 168] and answer["replacement"] == [96, 144]
+    assert "as asked" in {f["name"]: f["text"] for f in answer["findings"]}["Where it fits"]
+
+
+def test_several_scenes_in_one_run(files, home):
+    """The opening and the ending of one episode, told in the wrong order."""
+    answer = ask("run", files["last"], files["fronted"], files["opening"], home=home, suffix=" (both)")
+    assert answer["ready"], answer
+    assert [p["main"] for p in answer["parts"]] == [[168, 216], [0, 72]]
+    assert answer["run"]["ok"], answer["run"]
+    old, new = frame_hashes(files["last"]), frame_hashes(files["folder"] / "last (both).mkv")
+    assert new == frame_hashes(files["opening"])[24:96] + old[72:168] + frame_hashes(files["fronted"])[24:72] + old[216:]
+    assert frame_times(files["folder"] / "last (both).mkv") == frame_times(files["last"])
+    assert not [p for p in (home / "temp" / "segment_replacer").rglob("*") if p.is_file()]
+
+
+def test_two_scenes_for_one_place_are_refused(files, home):
+    answer = ask("check", files["last"], files["fronted"], files["fronted_short"], home=home)
+    assert not answer["ready"]
+    assert verdicts(answer)["The parts together"] == "fail"
+
+
+def test_the_episode_is_not_a_scene_of_itself(files, home):
+    assert "is the episode itself" in ask("check", files["last"], files["last"], home=home)["error"]
+
+
+def test_a_scene_of_another_episode_is_refused(files, home):
+    answer = ask("check", files["last"], files["stranger"], home=home)
+    assert not answer["ready"] and verdicts(answer)["Where it fits"] == "fail"
+
+
+def test_small_text_is_among_what_differs(files, home):
+    """A line of text a sixtieth of the picture high: each stretch is listed, with a frame of it to look at."""
+    answer = ask("check", files["small_text"], files["early"], home=home)
+    assert answer["ready"], answer["findings"]
+    stretches = [(first + 48, last + 48, clearest + 48) for first, last, clearest in answer["differing"]]
+    assert len(stretches) == 1 and stretches[0][0] == 100 and stretches[0][1] == 119
+    assert 100 <= stretches[0][2] <= 119
+
+
 def test_a_picture_the_replacement_lacks_is_never_left_in(files, home):
     """The chapter's frames that stay the main file's own may only be black ones."""
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "3", files["last"], files["fronted_short"], home=home)
+    answer = ask("check", files["last"], (["--chapter", "3"], files["fronted_short"]), home=home)
     assert not answer["ready"]
-    assert verdicts(answer)["Frame count"] == "fail"
+    assert verdicts(answer)["Chapter"] == "fail"
 
 
 def test_stills_are_placed_by_the_frames_they_change_on(files, home):
     """Still pictures say nothing by themselves: each change is on the same frame, so the frames between are as many."""
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["still"], files["held"], home=home)
+    answer = ask("check", files["still"], (["--chapter", "2"], files["held"]), home=home)
     assert answer["ready"], answer["findings"]
     found = verdicts(answer)
     assert found["Changes in order"] == found["Start of the piece"] == found["End of the piece"] == "pass"
     text = {f["name"]: f["text"] for f in answer["findings"]}
     assert "5 picture changes" in text["Changes in order"] and "without a change is 12 frame(s)" in text["Changes in order"]
 
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["still"], files["held_late"], home=home)
+    answer = ask("check", files["still"], (["--chapter", "2"], files["held_late"]), home=home)
     assert not answer["ready"]
     assert verdicts(answer)["Changes in order"] == "fail"
 
 
 def test_a_frame_left_out_and_one_doubled_is_refused(files, home):
-    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files["skipped"], home=home)
+    answer = ask("check", files["episode"], (["--chapter", "2"], files["skipped"]), home=home)
     assert not answer["ready"]
     assert verdicts(answer)["Changes in order"] == "fail"
 
 
 def test_run_refuses_what_check_refuses(files, home):
-    answer = rtk_tool("segment_replacer", "run", "--chapter", "2", "--suffix", " (late)", files["episode"], files["late"], home=home)
+    answer = ask("run", files["episode"], (["--chapter", "2"], files["late"]), home=home, suffix=" (late)")
     assert not answer["ready"]
     assert not (files["folder"] / "episode (late).mkv").exists()
 
 
 def test_run_makes_the_file_and_it_is_what_it_should_be(files, home):
-    answer = rtk_tool("segment_replacer", "run", "--chapter", "2", "--suffix", " (clean)", files["episode"], files["clean"], home=home)
+    answer = ask("run", files["episode"], (["--chapter", "2"], files["clean"]), home=home, suffix=" (clean)")
     assert answer["ready"], answer["findings"]
     made = files["folder"] / "episode (clean).mkv"
     assert answer["run"]["ok"], answer["run"]
@@ -268,14 +377,13 @@ def test_run_makes_the_file_and_it_is_what_it_should_be(files, home):
 
     # the work file is gone, and nothing is written over
     assert not [p for p in (home / "temp" / "segment_replacer").rglob("*") if p.is_file()]
-    again = rtk_tool("segment_replacer", "run", "--chapter", "2", "--suffix", " (clean)", files["episode"], files["clean"], home=home)
+    again = ask("run", files["episode"], (["--chapter", "2"], files["clean"]), home=home, suffix=" (clean)")
     assert not again.get("run", {}).get("ok", False)
 
 
 def test_run_builds_every_track_anew_and_each_is_where_it_was(files, home):
     """A sound track that starts late, subtitles, a font and a title: all in the new file as in the main file."""
-    answer = rtk_tool("segment_replacer", "run", "--chapter", "2", "--suffix", " (clean)", "--no-decode-check",
-                      files["full"], files["clean"], home=home)  # fmt: skip
+    answer = ask("run", files["full"], (["--chapter", "2"], files["clean"]), home=home, suffix=" (clean)", more=["--no-decode-check"])  # fmt: skip
     assert answer["ready"], answer["findings"]
     assert "a delay is kept" in next(f["text"] for f in answer["findings"] if f["name"] == "Other tracks")
     made = files["folder"] / "full (clean).mkv"

@@ -3,6 +3,7 @@
 // wanted written one after the other, the result muxed with the main file's
 // other tracks, and the new file held against its sources.
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
@@ -165,10 +166,19 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
         if (progress) progress(what, percent);
     };
     if (!report.ready) return stop("The checks before did not pass: nothing is made.");
-    const FileInfo &m = report.main, &r = report.replacement;
-    const auto S = static_cast<std::size_t>(report.main_first), E = static_cast<std::size_t>(report.main_end);
-    const auto R0 = static_cast<std::size_t>(report.replacement_first),
-               R1 = static_cast<std::size_t>(report.replacement_end);
+    const FileInfo &m = report.main;
+    // the scenes in the order they come in the main file
+    struct Piece {
+        const FileInfo *file;
+        std::size_t S, E, R0, R1; // main's frames [S, E) are the file's [R0, R1)
+    };
+    std::vector<Piece> pieces;
+    for (const Placed &p : report.parts)
+        pieces.push_back({&p.replacement, static_cast<std::size_t>(p.main_first), static_cast<std::size_t>(p.main_end),
+                          static_cast<std::size_t>(p.replacement_first), static_cast<std::size_t>(p.replacement_end)});
+    std::sort(pieces.begin(), pieces.end(), [](const Piece &a, const Piece &b) { return a.S < b.S; });
+    std::size_t put_in = 0;
+    for (const Piece &p : pieces) put_in += p.E - p.S;
     const std::size_t total = m.shown_ms.size();
 
     Outcome outcome;
@@ -199,7 +209,7 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
         return work_files.back();
     };
 
-    // ---- the cut: main up to the piece, the replacement, main after the piece ----
+    // ---- the cut: the main file's frames in order, and where a scene goes, the scene's instead ----
     std::vector<std::string> expected; // each frame's picture hash, in the order stored
     expected.reserve(total);
     {
@@ -216,27 +226,34 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
             expected.push_back(picture_hash(unit));
             return !write_failed && join_problem.empty();
         };
-        say("Cutting: the main file up to the piece", 2);
-        auto head = walk_frames(m.path, cancel, [&](std::size_t i, const Unit &unit) {
-            return i < S ? keep(unit, false) && i + 1 < S : false;
+        std::size_t next = 0; // the scene that comes next
+        Result<std::size_t> scene = std::size_t{0};
+        auto walked = walk_frames(m.path, cancel, [&](std::size_t i, const Unit &unit) {
+            if (i % 1000 == 0)
+                say("Cutting and joining the video", 2 + static_cast<int>(25 * i / std::max<std::size_t>(total, 1)));
+            if (next < pieces.size() && i == pieces[next].S) {
+                const Piece &p = pieces[next];
+                scene = walk_frames(p.file->path, cancel, [&](std::size_t k, const Unit &other) {
+                    if (k < p.R0) return true;
+                    return keep(other, k == p.R0) && k + 1 < p.R1;
+                });
+                if (!scene) return false;
+            }
+            if (next < pieces.size() && i >= pieces[next].S) {
+                if (i + 1 < pieces[next].E) return !write_failed && join_problem.empty();
+                next++; // this was the last frame that is replaced
+                return !write_failed && join_problem.empty();
+            }
+            return keep(unit, next > 0 && i == pieces[next - 1].E);
         });
-        if (!head) return tidy(), std::unexpected(head.error());
-        say("Cutting: the replacement", 15);
-        auto middle = walk_frames(r.path, cancel, [&](std::size_t i, const Unit &unit) {
-            if (i < R0) return true;
-            return keep(unit, i == R0) && i + 1 < R1;
-        });
-        if (!middle) return tidy(), std::unexpected(middle.error());
-        say("Cutting: the main file after the piece", 22);
-        auto tail = walk_frames(m.path, cancel,
-                                [&](std::size_t i, const Unit &unit) { return i < E ? true : keep(unit, i == E); });
-        if (!tail) return tidy(), std::unexpected(tail.error());
+        if (!scene) return tidy(), std::unexpected(scene.error());
+        if (!walked) return tidy(), std::unexpected(walked.error());
         if (write_failed) return tidy(), stop(std::format("cannot write {} (is the disk full?)", joined));
         if (!join_problem.empty()) return tidy(), stop("The video cannot be joined: " + join_problem + ".");
-        if (*tail != total)
+        if (*walked != total)
             return tidy(),
                    stop(std::format("The frame cutter finds {} frames in the main file's video and the file lists {}.",
-                                    *tail, total));
+                                    *walked, total));
         if (expected.size() != total)
             return tidy(), stop(std::format("{} frames were written where {} were wanted.", expected.size(), total));
     }
@@ -471,9 +488,8 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
                                           : std::format("{} frames were read back, {} were put in.", checked, total));
     outcome.findings.push_back({"Picture data", Verdict::Pass,
                                 std::format("Every frame's picture data is its source's, bit for bit: {} frames of the "
-                                            "main file, {} of the replacement, {} of "
-                                            "the main file.",
-                                            S, R1 - R0, total - E)});
+                                            "main file and {} of the scene(s) put in.",
+                                            total - put_in, put_in)});
 
     say("Checking the new file: the other tracks", 65);
     const auto others = [&](const std::string &path) {
@@ -572,21 +588,23 @@ Result<Outcome> replace(const Request &request, const Report &report, const Prog
             }
             return hashes;
         };
-        const std::vector<std::string> of_main = pictures(m.path, "the main file", 70),
-                                       of_repl = pictures(r.path, "the replacement", 82),
-                                       of_new = pictures(output, "the new file", 88);
+        std::vector<std::string> want = pictures(m.path, "the main file", 70);
+        bool all = want.size() == total;
+        for (const Piece &p : pieces) {
+            const std::vector<std::string> of_scene = pictures(p.file->path, "a scene", 82);
+            all = all && of_scene.size() == p.file->shown_ms.size();
+            for (std::size_t i = p.S; all && i < p.E; i++) want[i] = of_scene[p.R0 + (i - p.S)];
+        }
+        const std::vector<std::string> of_new = pictures(output, "the new file", 88);
         if (cancel && cancel->load()) {
             std::remove(output.c_str());
             return stop("stopped");
         }
-        if (of_new.size() != total || of_main.size() != total || of_repl.size() != r.shown_ms.size())
-            return reject("Decoded pictures", "Not every frame could be decoded.");
-        for (std::size_t i = 0; i < total; i++) {
-            const std::string &want = i >= S && i < E ? of_repl[R0 + (i - S)] : of_main[i];
-            if (of_new[i] != want)
+        if (!all || of_new.size() != total) return reject("Decoded pictures", "Not every frame could be decoded.");
+        for (std::size_t i = 0; i < total; i++)
+            if (of_new[i] != want[i])
                 return reject("Decoded pictures",
                               std::format("Frame {} decodes to another picture than its source's.", i));
-        }
         outcome.findings.push_back(
             {"Decoded pictures", Verdict::Pass,
              std::format("All {} frames decode to the very pictures their sources decode to.", total)});

@@ -27,7 +27,7 @@ $(eval $(call our_module,base,-isystem $(LIBS)/tomlc17 $(EXPAT_INC) -isystem $(Z
 # (Chromaprint: audio fingerprints, src/media/chromaprint.cpp; its objects go in this library)
 media_EXTRA := $(CHROMAPRINT_OBJS)
 # (-isystem FFmpeg: src/media/fft.cpp, the one file of ours that includes an FFmpeg header)
-$(eval $(call our_module,media,$(CHROMAPRINT_INC) $(JSON_INC) -isystem $(FFMPEG)/include,$(BUILD)/ffmpeg/.installed))
+$(eval $(call our_module,media,$(CHROMAPRINT_INC) $(SOXR_INC) $(JSON_INC) -isystem $(FFMPEG)/include,$(BUILD)/ffmpeg/.installed))
 
 # ---- app ----
 $(eval $(call our_module,app,,))
@@ -41,12 +41,13 @@ $(eval $(call our_module,media_comparator,$(JSON_INC),,tools/media_comparator))
 $(eval $(call our_module,video_renamer,$(JSON_INC),,tools/video_renamer))
 # (libs/discparse: Disc-Remuxer's frame cutter; this tool is the only one that includes its header)
 $(eval $(call our_module,segment_replacer,$(JSON_INC) $(DISCPARSE_INC),,tools/segment_replacer))
-TOOL_LIBS := $(crc_tool_LIB) $(tmm_cleaner_LIB) $(mkv_lossless_keeper_LIB) $(mkv_splitter_LIB) $(media_comparator_LIB) $(video_renamer_LIB) $(segment_replacer_LIB)
+$(eval $(call our_module,audio_comparison_analysis,$(JSON_INC),,tools/audio_comparison_analysis))
+TOOL_LIBS := $(crc_tool_LIB) $(tmm_cleaner_LIB) $(mkv_lossless_keeper_LIB) $(mkv_splitter_LIB) $(media_comparator_LIB) $(video_renamer_LIB) $(segment_replacer_LIB) $(audio_comparison_analysis_LIB)
 
 # ---- cli: the rtk program ----
 $(eval $(call our_module,cli,$(JSON_INC),))
 
-OUR_LIBS := $(TOOL_LIBS) $(app_LIB) $(media_LIB) $(base_LIB) $(DISCPARSE_LIB)
+OUR_LIBS := $(TOOL_LIBS) $(app_LIB) $(media_LIB) $(base_LIB) $(DISCPARSE_LIB) $(SOXR_LIB)
 
 # -rdynamic keeps our function names in the program, so the crash handler's
 # call stack (src/base/crash.cpp) names them even in a stripped release build.

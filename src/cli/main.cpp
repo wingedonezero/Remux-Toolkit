@@ -80,10 +80,20 @@
 //                                        JSON on standard input, a list: each item through that function
 //                                        (rename renames the [from, to] pairs it is given)
 //
-//   rtk segment_replacer check --chapter <n> [--use-first <n>] [--use-last <n>] <main file> <replacement file>
-//                                        everything that is checked before: the frames, the joins, the cuts
-//   rtk segment_replacer run [the same] [--suffix <text>] [--no-decode-check] <main file> <replacement file>
+//   rtk segment_replacer check <main file> [--chapter <n>] [--use <first>[-<last>]] [--from <ms>] [--to <ms>] <scene>
+//   ...
+//                                        where each scene goes and whether it can: the frames, the joins, the cuts.
+//                                        What is in front of a scene is for that scene: the chapter it is looked for in
+//                                        (without: anywhere), which of its file's chapters (without: all of it), and
+//                                        the times before and after which the main file keeps its own frames
+//   rtk segment_replacer run [the same] [--suffix <text>] [--no-decode-check]
 //                                        the checks, then the new file made and checked against its sources
+//
+//   rtk audio_comparison_analysis tracks <file>
+//                                        the file's audio tracks
+//   rtk audio_comparison_analysis run [--reference <n>] [--set <setting>=<value>]... <file>[@<stream>] ...
+//                                        the files measured, scored and ranked; the reference by its place, from 1;
+//                                        @2: the file's stream number 2 (without: its first audio track)
 //
 // Every tool command answers in JSON.
 
@@ -93,6 +103,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -106,6 +117,7 @@
 #include "base/msg.h"
 #include "base/pyos.h"
 #include "media/tools.h"
+#include "tools/audio_comparison_analysis/audio_comparison_analysis.h"
 #include "tools/crc_tool/crc_tool.h"
 #include "tools/media_comparator/media_comparator.h"
 #include "tools/mkv_lossless_keeper/mkv_lossless_keeper.h"
@@ -127,7 +139,10 @@ int usage() {
         "       rtk mkv_lossless_keeper classify|langs|expand|analyze|plan|process ...\n"
         "       rtk media_comparator streams|hash|compare|silence|align ...\n"
         "       rtk video_renamer files|match|chunk-times|compare-chromaprint|new-names|rename ...\n"
-        "       rtk segment_replacer check|run --chapter <n> [--use-first <n>] [--use-last <n>] <main> <replacement>\n"
+        "       rtk segment_replacer check|run <main> [--chapter <n>] [--use <a>-<b>] [--from <ms>] [--to <ms>] "
+        "<scene> ...\n"
+        "       rtk audio_comparison_analysis tracks|run [--reference <n>] [--set <setting>=<value>] <file>[@<stream>] "
+        "...\n"
         "       rtk mkv_splitter info|analyze|cases|timestamps|lists|targets|minutes|commands|shlex|notes|run|batch "
         "...\n",
         stderr);
@@ -824,31 +839,100 @@ int cmd_video_renamer(const Args &args) {
     return usage();
 }
 
+int cmd_audio_comparison_analysis(const Args &args) {
+    namespace audio = rtk::audio_comparison_analysis;
+    if (args.empty()) return usage();
+    if (args[0] == "tracks" && args.size() == 2) {
+        json out = json::array();
+        for (const audio::Track &t : audio::audio_tracks(std::string(args[1])))
+            out.push_back({{"index", t.index},
+                           {"codec", t.codec},
+                           {"language", t.language},
+                           {"title", t.title},
+                           {"channels", t.channels},
+                           {"bitrate_kbps", t.bitrate_kbps},
+                           {"start_s", t.start_s},
+                           {"label", t.label()}});
+        print(out);
+        return 0;
+    }
+    if (args[0] != "run") return usage();
+    audio::Settings settings;
+    std::optional<std::size_t> reference;
+    std::vector<audio::Source> sources;
+    for (std::size_t i = 1; i < args.size(); i++) {
+        if (args[i] == "--reference" && i + 1 < args.size()) {
+            reference = static_cast<std::size_t>(std::atoi(std::string(args[++i]).c_str())) - 1;
+        } else if (args[i] == "--set" && i + 1 < args.size()) {
+            const std::string_view set = args[++i];
+            const std::size_t equals = set.find('=');
+            bool known = false;
+            for (const audio::SettingInfo &info : audio::settings_info())
+                if (equals != std::string_view::npos && info.key == set.substr(0, equals)) {
+                    info.set(settings, std::strtod(std::string(set.substr(equals + 1)).c_str(), nullptr));
+                    known = true;
+                }
+            if (!known) return usage();
+        } else {
+            audio::Source source{std::string(args[i]), -1};
+            // (only digits behind the last @ are a stream's number: a name may hold one too)
+            if (const std::size_t at = source.path.rfind('@');
+                at != std::string::npos && at + 1 < source.path.size() &&
+                source.path.find_first_not_of("0123456789", at + 1) == std::string::npos) {
+                source.stream = std::atoi(source.path.c_str() + at + 1);
+                source.path.resize(at);
+            }
+            sources.push_back(std::move(source));
+        }
+    }
+    if (sources.empty()) return usage();
+    const auto found =
+        audio::analyze(sources, reference, settings, rtk::app_folders().tool_temp("audio_comparison_analysis"));
+    if (!found) {
+        print(error_json(found.error()));
+        return 1;
+    }
+    json out = json::parse(audio::to_json(*found, settings));
+    out["same_sound"] = audio::same_sound_text(*found);
+    out["verdict"] = audio::verdict_text(*found);
+    print(out);
+    return 0;
+}
+
 int cmd_segment_replacer(const Args &args) {
     namespace seg = rtk::segment_replacer;
     if (args.empty()) return usage();
     const std::string_view what = args[0];
     seg::Request request;
     request.temp_folder = rtk::app_folders().tool_temp("segment_replacer");
-    std::vector<std::string> rest;
+    seg::Part next; // the scene that comes, as far as it has been told of
     for (std::size_t i = 1; i < args.size(); i++) {
         const bool more = i + 1 < args.size();
-        if (args[i] == "--chapter" && more)
-            request.main_chapter = std::atoi(std::string(args[++i]).c_str());
-        else if (args[i] == "--use-first" && more)
-            request.replacement_first = std::atoi(std::string(args[++i]).c_str());
-        else if (args[i] == "--use-last" && more)
-            request.replacement_last = std::atoi(std::string(args[++i]).c_str());
-        else if (args[i] == "--suffix" && more)
+        const auto number = [&] { return std::atoll(std::string(args[++i]).c_str()); };
+        if (args[i] == "--chapter" && more) {
+            next.chapter = static_cast<int>(number());
+        } else if (args[i] == "--use" && more) {
+            const std::string use(args[++i]);
+            next.use_first = std::atoi(use.c_str());
+            const std::size_t dash = use.find('-');
+            next.use_last = dash == std::string::npos ? next.use_first : std::atoi(use.c_str() + dash + 1);
+        } else if (args[i] == "--from" && more) {
+            next.from_ms = number();
+        } else if (args[i] == "--to" && more) {
+            next.to_ms = number();
+        } else if (args[i] == "--suffix" && more) {
             request.suffix = args[++i];
-        else if (args[i] == "--no-decode-check")
+        } else if (args[i] == "--no-decode-check") {
             request.decode_check = false;
-        else
-            rest.emplace_back(args[i]);
+        } else if (request.main_file.empty()) {
+            request.main_file = args[i];
+        } else {
+            next.file = args[i];
+            request.parts.push_back(next);
+            next = {};
+        }
     }
-    if ((what != "check" && what != "run") || rest.size() != 2) return usage();
-    request.main_file = rest[0];
-    request.replacement_file = rest[1];
+    if ((what != "check" && what != "run") || request.parts.empty()) return usage();
     const auto findings = [](const std::vector<seg::Finding> &list) {
         json out = json::array();
         for (const auto &f : list)
@@ -864,14 +948,17 @@ int cmd_segment_replacer(const Args &args) {
         print({{"error", report.error().text}});
         return 0;
     }
-    json stretches = json::array();
-    for (const auto &s : report->differing) stretches.push_back({s.first, s.last, s.mean_db});
-    json out = {{"ready", report->ready},
-                {"main", {report->main_first, report->main_end}},
-                {"replacement", {report->replacement_first, report->replacement_end}},
-                {"frames_alike", report->frames_alike},
-                {"differing", stretches},
-                {"findings", findings(report->findings)}};
+    json out = {{"ready", report->ready}, {"findings", findings(report->findings)}, {"parts", json::array()}};
+    for (const seg::Placed &p : report->parts) {
+        json stretches = json::array();
+        for (const auto &s : p.differing) stretches.push_back({s.first, s.last, s.clearest});
+        out["parts"].push_back({{"ready", p.ready},
+                                {"main", {p.main_first, p.main_end}},
+                                {"replacement", {p.replacement_first, p.replacement_end}},
+                                {"frames_alike", p.frames_alike},
+                                {"differing", stretches},
+                                {"findings", findings(p.findings)}});
+    }
     if (what == "run" && report->ready) {
         const auto outcome = seg::replace(request, *report);
         if (!outcome)
@@ -892,6 +979,8 @@ int main(int argc, char **argv) {
         if (args[0] == "crc_tool") return cmd_crc_tool(Args(args.begin() + 1, args.end()));
         if (args[0] == "tmm_cleaner") return cmd_tmm_cleaner(Args(args.begin() + 1, args.end()));
         if (args[0] == "media_comparator") return cmd_media_comparator(Args(args.begin() + 1, args.end()));
+        if (args[0] == "audio_comparison_analysis")
+            return cmd_audio_comparison_analysis(Args(args.begin() + 1, args.end()));
         if (args[0] == "segment_replacer") return cmd_segment_replacer(Args(args.begin() + 1, args.end()));
         if (args[0] == "video_renamer") return cmd_video_renamer(Args(args.begin() + 1, args.end()));
         if (args[0] == "mkv_splitter") return cmd_mkv_splitter(Args(args.begin() + 1, args.end()));

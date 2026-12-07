@@ -25,6 +25,8 @@ add_executable(remux-toolkit
     ToolPage.cpp ToolPage.h
     ToolPages.cpp ToolPages.h
     Worker.h
+    tools/audio_comparison_analysis/AudioComparisonPage.cpp tools/audio_comparison_analysis/AudioComparisonPage.h
+    tools/audio_comparison_analysis/PlotView.cpp tools/audio_comparison_analysis/PlotView.h
     tools/crc_tool/CrcToolPage.cpp tools/crc_tool/CrcToolPage.h
     tools/media_comparator/MediaComparatorPage.cpp tools/media_comparator/MediaComparatorPage.h
     tools/mkv_lossless_keeper/MkvLosslessKeeperPage.cpp tools/mkv_lossless_keeper/MkvLosslessKeeperPage.h

@@ -1,5 +1,11 @@
 // A real-to-complex Fourier transform in double precision, by FFmpeg's own
-// (libavutil's av_tx). For spectrograms: the renamer's peak and MFCC modes.
+// (libavutil's av_tx). For spectrograms (the renamer's peak and MFCC modes,
+// Audio Comparison Analysis) and for laying one long sound over another.
+//
+// av_tx has fast transforms up to a size, and for a larger one quietly takes
+// the plain sum, which is thousands of times slower: a larger one is made
+// here of two of half its size, as often as it takes.
+//
 // With src/media/chromaprint.cpp's library, the only use of FFmpeg's
 // libraries in our code; this file's .cpp is the only one of ours that
 // includes an FFmpeg header.

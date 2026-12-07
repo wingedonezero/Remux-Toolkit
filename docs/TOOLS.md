@@ -21,7 +21,7 @@ checked against the Python app's.
 | `media_info` | Media Info | later | not ported |
 | `mkv_combiner` | MKV Combiner | later | not ported |
 | `video_sync` | Video Sync (Audio Alignment) | later | not ported |
-| `audio_comparison_analysis` | Audio Comparison Analysis | later | not ported |
+| `audio_comparison_analysis` | Audio Comparison Analysis | second | ported |
 | `audio_authenticity` | Audio Authenticity & Provenance | later | not ported |
 | `ffmpeg_dvd_gui` | FFmpeg DVD Remuxer | later | not ported |
 | `video_source_analyzer` | Video Source Analyzer | later | not ported |
@@ -62,27 +62,36 @@ checked against the Python app's.
 
 ## Tools the Python app never had
 
-### `segment_replacer`: one chapter's video replaced, frame for frame
+### `segment_replacer`: creditless scenes put into an episode, frame for frame
 
-For a creditless ending (or opening) that a disc carries as a file of its
-own: the episode's chapter is replaced by that scene. Decided with the
-maintainer (2026-12-06):
+For a creditless opening or ending that a disc carries as a file of its own:
+it takes the place of the same scene in the episode. Several scenes go in in
+one run. Decided with the maintainer (2026-12-06 and 07):
 
 - **Only video frames are swapped.** The main file's audio, subtitles and
-  chapters are kept whole, so nothing after the piece moves; the
-  replacement's audio is not used. As many frames are put in as are taken out.
-- **The main file is the timeline; the pictures say where the scene sits on
-  it** (maintainer, 2026-12-07; `find_shift` in `check.cpp`). The two files'
-  chapter marks need not agree: a creditless file may open with black the
-  episode does not have, and end with more or less black than the episode. The
-  chapter's frames are laid over the replacement at every shift up to 500
-  frames, and the best fit is then judged by every check below. Only black at
-  the edges may differ: extra black in the replacement is left out, and where
-  it has too little, the episode's own black frames stay. A frame of the
-  chapter that shows a picture and has no partner refuses the pair. A cut may
-  move into black that both files have, to reach a key frame of both.
-- **Check before anything is written** (`check.cpp`): the same kind of video;
-  where the scene fits; all four cuts on key frames with nothing leaning
+  chapters are kept whole, so nothing after a piece moves; the scene's audio is
+  not used. As many frames are put in as are taken out.
+- **The main file is the timeline, and the pictures say where a scene sits on
+  it** (`find_place` in `check.cpp`). Chapter marks are not needed: a scene may
+  start minutes before the chapter its credits are in. The episode is looked
+  through once as tiny pictures, the scene's frames are laid over it at every
+  place, and the best is then judged by every check below. A chapter can be
+  named to look in and around only, which is quicker; the scene then has to
+  cover everything the chapter shows.
+- **The whole scene goes in, from its first picture to its last.** Black that
+  its file has before and after it is left out (the discs have a second of it
+  at either end), and the episode keeps its own frames there; but where the
+  episode has credits over black, the scene's black replaces them. A cut that
+  has to move to reach a key frame of both files goes out into the scene's
+  black, never in over frames that look alike: a credit can be small.
+- **What differs is shown, not judged**: a title or a sign is as different from
+  the creditless picture as a credit is (DanMachi S5E15 has its title over the
+  last seconds of the ending, and the creditless ending does not). Every
+  stretch is listed with its clearest frame beside the scene's, measured by the
+  patch that differs most so that small text counts, and the episode can keep
+  its own frames from or up to one of them.
+- **Check before anything is written** (`check.cpp`), each scene: the same kind of video;
+  where it fits; all four cuts on key frames with nothing leaning
   across a cut; every frame of the piece, counted from its first frame, most
   like the frame at the same place in the replacement (±3 frames tried);
   every picture change of the replacement, black to picture and back included,
@@ -138,16 +147,19 @@ maintainer (2026-12-06):
 
 **Real pairs kept for it** (maintainer's machine,
 `~/Desktop/Makemkv/Segment Test files/<show>/<episode>/`, each file's CRC-32
-in its name). Run `rtk segment_replacer check` over them when this tool's code
+in its name, and a `How to replace` text beside them). Run `rtk segment_replacer check <episode> <scene> ...` over them when this tool's code
 changes; it only reads. What each must give:
 
 | Pair | Chapter | Main file's frames | Replacement's | What it is a case of |
 |---|---|---|---|---|
 | DanMachi S1E6 | 5 | 27872 to 33637 | 0 to 5765 | the chapters fit whole; a junk chapter after |
+| DanMachi S4E20 | 3 | 29302 to 33923 | 24 to 4645 | black before the scene; both joins on a picture, the preview right after |
 | DanMachi S4E22 | 5 | 30586 to 34045 | 24 to 3483 | black before the scene, the episode's closing black kept, the file's last chapter |
+| DanMachi S5E15, opening | 1 | 0 to 4004 | 24 to 4028 | from the episode's very first frame |
+| DanMachi S5E15, ending | 3 to 4 | 26956 to 34045 | 24 to 7113 | starts between two chapter marks, 2:48 before the credits; a title at its end. With `--to 1415800` (the title kept): 26956 to 33868 |
 
 Left for later: H.264 only (HEVC and MPEG-2 need their cutters wired in and
-their own checks); progressive video only; one chapter a run. Held by
+their own checks); progressive video only. Held by
 `tests/test_segment_replacer.py` (a made episode and scene; skipped when the
 machine has no ffmpeg with libx264 to make them).
 
@@ -156,8 +168,8 @@ machine has no ffmpeg with libx264 to make them).
 Each was found while porting; the maintainer has been told. Everything else
 is held against the Python code by `tests/test_crc_tool.py`,
 `tests/test_tmm_cleaner.py`, `tests/test_mkv_lossless_keeper.py`,
-`tests/test_mkv_splitter.py`, `tests/test_media_comparator.py` and
-`tests/test_video_renamer.py`.
+`tests/test_mkv_splitter.py`, `tests/test_media_comparator.py`, `tests/test_video_renamer.py` and
+`tests/test_audio_comparison_analysis.py`.
 
 - **`crc_tool`, "Strip existing CRC first"**: the box did nothing in the
   Python tool (an existing CRC is always replaced). It is not in the native
@@ -246,9 +258,44 @@ is held against the Python code by `tests/test_crc_tool.py`,
   complete"); the list starts sorted A to Z; hovering a file shows every
   reference's score; a folder can be dropped on its box.
 
+- **`audio_comparison_analysis`, which track**: any audio track of a file can
+  be taken, by the list or by its language, and one file can be listed once
+  for each of its tracks. The Python tool only ever reads a file's first.
+  Of a track in a file with others, the length, size and bitrate are the
+  track's own (the Python tool takes the whole file's, and calls a track
+  damaged when the film's picture is half a second longer).
+- **`audio_comparison_analysis`, the same audio** (maintainer, 2026-12-07): a
+  track that is the reference's very samples, at the same time or shifted, is
+  said to be, above any score, with what differs all the same: the volume tag
+  of AC-3 and E-AC-3 (dialnorm) and the start in the file. (Two releases of
+  one episode turned out to be one encode with that tag changed.)
+- **`audio_comparison_analysis`, not the same audio** (maintainer,
+  2026-12-07): when no one delay fits (the pieces' delays are all over the
+  place), the track does not match, and is not compared moment by moment. The
+  Python tool's test cannot fail: it asks for a confidence of 0.7, and noise
+  has 7. A clean step in the delay (a splice) is still a match.
+- **`audio_comparison_analysis`, the settings are what they were meant to be**
+  (maintainer, 2026-12-07). The Python window's boxes keep two decimals, so it
+  works with a clip warning of 0.00 instead of 0.001 (every file is marked as
+  clipping), a limiting ratio of 0.01 instead of 0.005, and others. The
+  settings that nothing reads are not in the page (crest reference, the
+  loudness range's three, NR cutoff and drop, SCC confidence).
+- **`audio_comparison_analysis`, a small lossy file** is decoded to 32-bit
+  floats like a large one; the Python tool gets 16-bit samples of it.
+- **`audio_comparison_analysis`, the sentence about a file** tells of a
+  loudness offset; the Python tool writes it before it knows of one.
+- **`audio_comparison_analysis`, the pictures** are drawn by the page at the
+  size they are shown, not saved as PNG files, and the spectrogram's pitches
+  are where its scale says (the Python picture has an even scale beside a mel
+  one). The first file added is the reference until another is chosen.
+
 ## Come back to later
 
 - **`media_comparator`, "Analyze Container Delay"**: left out of the first
   port. It needs a track written out by mkvextract to hash it (the one place
   in the first batch that writes a work file); whether to keep it, and how,
   is the maintainer's to decide.
+- **`audio_comparison_analysis`, further checks** the maintainer has in mind
+  from before the port: what was added or taken out at which moment (the
+  difference of two aligned tracks, second by second), every measurement per
+  channel, fake 24-bit and fake high-rate tracks.
