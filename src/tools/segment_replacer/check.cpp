@@ -360,6 +360,55 @@ bool is_mostly_black(const std::uint8_t *a) {
     return dark * 10 >= kSmallPixels * 8;
 }
 
+// Where the replacement's frames sit on the main file's timeline: how many
+// frames further on in the replacement a frame of the chapter is than the two
+// first frames say (24: the replacement opens with a second the chapter does
+// not have). Frames of the chapter, spread over all of it, are laid over the
+// replacement at every shift; the shift at which they are most alike is it.
+// Black frames say nothing and are passed over. What is found is only a
+// proposal: the checks after it judge every frame at that place.
+int find_shift(const Frames &main, int S, int piece, const Frames &repl, int R0, int R1) {
+    constexpr int kFurthest = 500, kSamples = 400;
+    constexpr std::size_t kStep = 7; // every seventh pixel is enough to tell
+    constexpr double kUnlike = 30.0; // no pair counts for more than this: credits must not outweigh the picture
+    std::vector<int> samples;
+    for (int k = 0; k < piece; k++)
+        if (!is_black(main.at(S + k))) samples.push_back(k);
+    if (samples.empty()) return 0;
+    if (const auto n = static_cast<int>(samples.size()); n > kSamples) {
+        std::vector<int> fewer;
+        for (int i = 0; i < kSamples; i++)
+            fewer.push_back(samples[static_cast<std::size_t>(static_cast<std::int64_t>(i) * n / kSamples)]);
+        samples = std::move(fewer);
+    }
+    const auto unlike = [&](int shift) {
+        double sum = 0;
+        for (const int k : samples) {
+            const int partner = R0 + k + shift;
+            if (partner < R0 || partner >= R1) {
+                sum += kUnlike;
+                continue;
+            }
+            const std::uint8_t *a = main.at(S + k), *b = repl.at(partner);
+            std::uint64_t apart = 0, count = 0;
+            for (std::size_t i = 0; i < kSmallPixels; i += kStep, count++)
+                apart += static_cast<std::uint64_t>(std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])));
+            sum += std::min(static_cast<double>(apart) / static_cast<double>(count), kUnlike);
+        }
+        return sum;
+    };
+    // from no shift outwards: of two that are as good, the smaller
+    int best = 0;
+    double least = unlike(0);
+    for (int away = 1; away <= kFurthest; away++)
+        for (const int shift : {away, -away})
+            if (const double here = unlike(shift); here < least) {
+                least = here;
+                best = shift;
+            }
+    return best;
+}
+
 // Which frame of the replacement is frame k of the piece most like, looking
 // `reach` frames either way? 0: its own partner. Nothing: it cannot be told
 // (the picture does not move there, so its neighbours look the same).
@@ -440,13 +489,16 @@ Result<Report> check(const Request &request, const Progress &progress, const std
              "A chapter mark does not sit on the start of a frame, so the stretch cannot be told to the frame.");
         return report;
     }
-    const int S = report.main_first, E = report.main_end, R0 = report.replacement_first, R1 = report.replacement_end;
-    const int piece = E - S, given = R1 - R0;
-    find("The piece", Verdict::Pass,
+    // as the chapter marks have them
+    const int chapter_first = report.main_first, chapter_end = report.main_end, given_first = report.replacement_first,
+              given_end = report.replacement_end;
+    const int chapter_frames = chapter_end - chapter_first, given_frames = given_end - given_first;
+    find("The chapters", chapter_frames > 0 && given_frames > 0 ? Verdict::Pass : Verdict::Fail,
          std::format("Main file: chapter {} is frames {} to {} ({} to {}), {} frames. Replacement: frames {} to {} ({} "
                      "to {}), {} frames.",
-                     request.main_chapter, S, E - 1, frame_time(m, S), frame_time(m, E), piece, R0, R1 - 1,
-                     frame_time(r, R0), frame_time(r, R1), given));
+                     request.main_chapter, chapter_first, chapter_end - 1, frame_time(m, chapter_first),
+                     frame_time(m, chapter_end), chapter_frames, given_first, given_end - 1, frame_time(r, given_first),
+                     frame_time(r, given_end), given_frames));
 
     // ---- the same kind of video ----
     // A replacement that does not state its frame duration has it from its
@@ -479,18 +531,99 @@ Result<Report> check(const Request &request, const Progress &progress, const std
                              : std::format(" (the replacement is {} level {}, which a player takes in its stride)",
                                            r.profile, r.level / 10.0)));
 
-    // ---- as many frames ----
-    if (piece <= 0 || given <= 0)
-        find("Frame count", Verdict::Fail, "One of the two stretches holds no frames.");
-    else if (piece != given)
-        find("Frame count", Verdict::Fail,
-             std::format("The chapter is {} frames and the replacement {}: {} frame(s) {}. They must be the same, or "
-                         "every frame after "
-                         "the piece would move and the sound would no longer fit.",
-                         piece, given, std::abs(piece - given), given > piece ? "too many" : "too few"));
-    else
-        find("Frame count", Verdict::Pass,
-             std::format("Both stretches are {} frames: nothing after the piece moves.", piece));
+    if (failed) return report;
+
+    // ---- the pictures ----
+    constexpr int kReach = 12; // frames looked at either side of where a frame should be
+    say("Decoding the main file's chapter", 15);
+    const Frames mf = small_frames(m, chapter_first, chapter_frames, cancel);
+    if (cancel && cancel->load()) return stop("stopped");
+    say("Decoding the replacement", 55);
+    const int r_from = std::max(given_first - kReach, 0), r_to = std::min(given_end + kReach, r_total);
+    const Frames rf = small_frames(r, r_from, r_to - r_from, cancel);
+    if (cancel && cancel->load()) return stop("stopped");
+    if (mf.count != chapter_frames || rf.count != r_to - r_from) {
+        find("Pictures", Verdict::Fail,
+             std::format(
+                 "The frames could not all be decoded ({} of {} of the main file's, {} of {} of the replacement's).",
+                 mf.count, chapter_frames, rf.count, r_to - r_from));
+        return report;
+    }
+
+    // ---- where the replacement sits on the main file's timeline ----
+    // Chapter marks need not be at the same place in the two files: the
+    // replacement may open with black the chapter does not have, and end
+    // before the chapter's own closing black does. The main file's timeline
+    // is kept: each of its frames is replaced by the frame that is its partner,
+    // and a frame without one stays the main file's own, which only a black
+    // frame may (there is nothing on it to replace).
+    say("Finding where the replacement fits", 80);
+    const int placed = find_shift(mf, chapter_first, chapter_frames, rf, given_first, given_end);
+    int from_k = std::max(0, -placed),
+        to_k = std::min(chapter_frames, given_frames - placed); // of the chapter's frames
+    const auto both_black = [&](int k) {
+        const int partner = given_first + k + placed;
+        return is_black(mf.at(chapter_first + k)) && (!rf.has(partner) || is_black(rf.at(partner)));
+    };
+    int kept_picture = 0, first_kept_picture = -1;
+    for (int k = 0; k < chapter_frames; k++)
+        if ((k < from_k || k >= to_k) && !is_black(mf.at(chapter_first + k))) {
+            if (first_kept_picture < 0) first_kept_picture = k;
+            kept_picture++;
+        }
+    if (to_k <= from_k || kept_picture > 0) {
+        find(
+            "Frame count", Verdict::Fail,
+            std::format("The replacement does not cover the chapter. Laid where its pictures fit best, it has no frame "
+                        "for {} of the chapter's {} frames that show a picture, the first at {} (frame {}).",
+                        kept_picture, chapter_frames, frame_time(m, chapter_first + std::max(first_kept_picture, 0)),
+                        chapter_first + std::max(first_kept_picture, 0)));
+        return report;
+    }
+    // A cut has to be on a key frame of both files. Where black lies at the
+    // edge, in both, the cut may move into it: black stays black.
+    const auto can_cut = [&](int k) {
+        return cut_problem(m, chapter_first + k).empty() && cut_problem(r, given_first + k + placed).empty();
+    };
+    for (int k = from_k; k < to_k; k++) {
+        if (can_cut(k)) {
+            from_k = k;
+            break;
+        }
+        if (!both_black(k)) break;
+    }
+    for (int k = to_k; k > from_k; k--) {
+        if (can_cut(k)) {
+            to_k = k;
+            break;
+        }
+        if (!both_black(k - 1)) break;
+    }
+    report.main_first = chapter_first + from_k;
+    report.main_end = chapter_first + to_k;
+    report.replacement_first = given_first + from_k + placed;
+    report.replacement_end = given_first + to_k + placed;
+    const int S = report.main_first, E = report.main_end, R0 = report.replacement_first, R1 = report.replacement_end;
+    const int piece = E - S;
+    const bool whole = piece == chapter_frames && piece == given_frames;
+    {
+        std::string how;
+        if (placed != 0)
+            how += std::format(" The scene is {} frame(s) {} in the replacement than its chapter mark says.",
+                               std::abs(placed), placed > 0 ? "later" : "earlier");
+        if (from_k > 0)
+            how += std::format(" The chapter's first {} frame(s) are black and stay the main file's own.", from_k);
+        if (to_k < chapter_frames)
+            how += std::format(" The chapter's last {} frame(s) are black and stay the main file's own.",
+                               chapter_frames - to_k);
+        find("Where it fits", Verdict::Pass,
+             whole ? std::string("The two chapters fit each other whole, first frame to first frame and last to last.")
+                   : std::format("Frames {} to {} of the main file ({} to {}) are replaced by frames {} to {} of the "
+                                 "replacement.{}",
+                                 S, E - 1, frame_time(m, S), frame_time(m, E), R0, R1 - 1, how));
+    }
+    find("Frame count", Verdict::Pass,
+         std::format("{} frames are taken out and {} put in: nothing after the piece moves.", piece, R1 - R0));
 
     // ---- every cut on a key frame, nothing leaning across ----
     {
@@ -514,24 +647,7 @@ Result<Report> check(const Request &request, const Progress &progress, const std
                                                   return all;
                                               }()));
     }
-    if (failed || piece != given) return report;
-
-    // ---- the pictures ----
-    constexpr int kReach = 12; // frames looked at either side of where a frame should be
-    say("Decoding the main file's chapter", 15);
-    const Frames mf = small_frames(m, S, piece, cancel);
-    if (cancel && cancel->load()) return stop("stopped");
-    say("Decoding the replacement", 55);
-    const int r_from = std::max(R0 - kReach, 0), r_to = std::min(R1 + kReach, r_total);
-    const Frames rf = small_frames(r, r_from, r_to - r_from, cancel);
-    if (cancel && cancel->load()) return stop("stopped");
-    if (mf.count != piece || rf.count != r_to - r_from) {
-        find("Pictures", Verdict::Fail,
-             std::format(
-                 "The frames could not all be decoded ({} of {} of the main file's, {} of {} of the replacement's).",
-                 mf.count, piece, rf.count, r_to - r_from));
-        return report;
-    }
+    if (failed) return report;
     say("Comparing the pictures", 90);
 
     // Every frame of the piece against its partner, counted from the piece's
@@ -630,7 +746,7 @@ Result<Report> check(const Request &request, const Progress &progress, const std
         int black = 0;
         for (int i = 0; i < piece; i++) {
             const int k = start ? i : piece - 1 - i;
-            if (is_black(rf.at(R0 + k)) && !is_black(mf.at(S + k)))
+            if (is_black(rf.at(R0 + k)) && !is_mostly_black(mf.at(S + k))) // (credits over black: not missing)
                 black++;
             else
                 break;
@@ -643,12 +759,12 @@ Result<Report> check(const Request &request, const Progress &progress, const std
         else if (clear && shift != 0)
             find(name, Verdict::Fail,
                  std::format("The {} second fits best with the replacement moved {} frame(s) {}: its {} frame is not "
-                             "the chapter's {} frame.",
+                             "the {} frame taken out.",
                              start ? "first" : "last", std::abs(shift), shift > 0 ? "later" : "earlier",
                              start ? "first" : "last", start ? "first" : "last"));
         else
             find(name, clear ? Verdict::Pass : Verdict::Note,
-                 std::format("The {} frame of the replacement is the chapter's {} frame ({:.1f} dB alike){}.",
+                 std::format("The {} frame put in is the {} frame taken out ({:.1f} dB alike){}.",
                              start ? "first" : "last", start ? "first" : "last", edge_db,
                              clear ? std::format("; moving the replacement a frame either way fits the {} second worse",
                                                  start ? "first" : "last")
@@ -725,14 +841,28 @@ Result<Report> check(const Request &request, const Progress &progress, const std
                 "The main file has tags; they are not carried into the new file (mkvmerge writes its own statistics).");
     }
 
-    // what lies just outside the replacement's stretch, for the record
+    // what of the replacement is not used, for the record
     {
-        int black_after = 0;
-        for (int f = R1; rf.has(f) && is_black(rf.at(f)); f++) black_after++;
-        if (R1 < r_total)
-            find("Left out", Verdict::Note,
-                 std::format("The replacement's {} frame(s) after the piece are not used{}.", r_total - R1,
-                             black_after ? std::format(" (the first {} are black)", black_after) : ""));
+        std::string text;
+        const auto left = [&](const char *where, int first, int end) {
+            if (end <= first) return;
+            int looked = 0, black = 0;
+            for (int f = first; f < end; f++)
+                if (rf.has(f)) {
+                    looked++;
+                    black += is_black(rf.at(f));
+                }
+            text += std::format("{}{} frame(s) {} the piece{}", text.empty() ? "" : ", and ", end - first, where,
+                                looked == 0            ? ""
+                                : black == end - first ? " (all black)"
+                                : black == looked && looked < end - first
+                                    ? std::format(" (the {} nearest are black)", looked)
+                                : black == 0 ? " (a picture, not black)"
+                                             : std::format(" ({} of the {} nearest are black)", black, looked));
+        };
+        left("before", 0, R0);
+        left("after", R1, r_total);
+        if (!text.empty()) find("Left out", Verdict::Note, "Of the replacement, not used: " + text + ".");
     }
 
     // where the two files' pictures differ (credits, mostly)

@@ -44,15 +44,21 @@ def with_chapters(video: Path, out: Path, marks: list[str]) -> None:
     sh(MKVMERGE, "-o", out, "--chapters", chapters, video)
 
 
-def scene(folder: Path, name: str, first: int, frames: int, marks: list[str], black: int = 24, lead: int = 0) -> Path:
+def scene(folder: Path, name: str, first: int, frames: int, marks: list[str], black: int = 24, lead: int = 0,
+          before: int = 0, dark_from: int | None = None) -> Path:
     """The clean scene: `frames` frames of the picture from frame `first` (its first `lead` frames blacked out), then
-    black; chapters at `marks`."""
+    black; chapters at `marks`. before: that many black frames in front of it all; dark_from: the scene is black from
+    that frame of it on."""
     raw = folder / f"{name}.raw.mkv"
     blank = f",drawbox=enable='lt(n,{lead})':color=black:t=fill" if lead else ""
+    if dark_from is not None:
+        blank += f",drawbox=enable='gte(n,{dark_from})':color=black:t=fill"
+    front = f"color=black:size={SIZE}:rate={RATE}:d={before / RATE}[f];" if before else ""
     sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", PICTURE,
        "-f", "lavfi", "-i", f"color=black:size={SIZE}:rate={RATE}:d={black / RATE}",
        "-filter_complex",
-       f"[0:v]trim=start_frame={first}:end_frame={first + frames},setpts=PTS-STARTPTS{blank}[a];[a][1:v]concat=n=2:v=1[v]",
+       f"[0:v]trim=start_frame={first}:end_frame={first + frames},setpts=PTS-STARTPTS{blank}[a];"
+       + (f"{front}[f][a][1:v]concat=n=3:v=1[v]" if before else "[a][1:v]concat=n=2:v=1[v]"),
        "-map", "[v]", *X264, raw)  # fmt: skip
     out = folder / f"{name}.mkv"
     with_chapters(raw, out, marks)
@@ -86,8 +92,22 @@ def files(tmp_path_factory) -> dict[str, Path]:
        "--sync", "1:120", raw,
        "--language", "0:en", "--track-name", "0:Signs", "--forced-display-flag", "0:yes", words,
        "--attachment-name", "font.ttf", "--attachment-mime-type", "font/ttf", "--attach-file", font)  # fmt: skip
+    # an episode whose last chapter (168 to 239) has its last credits over black (204 to 215) and ends in black (216 on)
+    last_raw = folder / "last.raw.mkv"
+    sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-t", str(TOTAL / RATE), "-i", PICTURE,
+       "-f", "lavfi", "-i", f"sine=frequency=330:duration={TOTAL / RATE}",
+       "-vf", "drawbox=enable='gte(n,204)':color=black:t=fill,"
+              "drawbox=enable='between(n,180,215)':x=110:y=70:w=100:h=30:color=white:t=fill",
+       *X264, "-c:a", "flac", last_raw)  # fmt: skip
+    last = folder / "last.mkv"
+    with_chapters(last_raw, last, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
     return {
         "folder": folder,
+        "last": last,
+        # its scene, a second of black before it, and the junk chapter after: 72 frames to the mark, as the chapter is
+        "fronted": scene(folder, "fronted", END, 48, ["00:00:00.000", "00:00:03.000"], before=24, dark_from=36),
+        # the same without the scene's last second
+        "fronted_short": scene(folder, "fronted_short", END, 24, ["00:00:00.000", "00:00:02.000"], before=24),
         "episode": episode,
         "full": full,
         "clean": scene(folder, "clean", FIRST, END - FIRST, ["00:00:00.000", "00:00:03.000"], lead=BLACK),
@@ -132,7 +152,7 @@ def test_check_refuses_a_scene_one_frame_off(files, home):
     answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files["late"], home=home)
     found = verdicts(answer)
     assert not answer["ready"]
-    assert "fail" in (found["Frame for frame"], found["Start of the piece"], found["End of the piece"])
+    assert found["Cut points"] == "fail"  # it would fit a frame on, where neither file can be cut
 
 
 def test_check_refuses_a_black_run_of_another_length(files, home):
@@ -146,6 +166,31 @@ def test_check_refuses_a_black_run_of_another_length(files, home):
 
 def test_check_refuses_a_scene_of_another_length(files, home):
     answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files["short"], home=home)
+    assert not answer["ready"]
+    assert verdicts(answer)["Frame count"] == "fail"
+
+
+def test_the_scene_is_found_where_it_is(files, home):
+    """A second of black in front and none of the chapter's closing black: as many frames, all a second out of step."""
+    answer = rtk_tool("segment_replacer", "check", "--chapter", "3", files["last"], files["fronted"], home=home)
+    assert answer["ready"], answer["findings"]
+    assert answer["main"] == [168, 216] and answer["replacement"] == [24, 72]
+    text = {f["name"]: f["text"] for f in answer["findings"]}
+    assert "24 frame(s) later" in text["Where it fits"] and "last 24 frame(s) are black" in text["Where it fits"]
+    assert "24 frame(s) before the piece (all black)" in text["Left out"]
+    assert verdicts(answer)["Frame for frame"] == "pass"
+
+    made = files["folder"] / "last (clean).mkv"
+    answer = rtk_tool("segment_replacer", "run", "--chapter", "3", "--suffix", " (clean)", files["last"], files["fronted"], home=home)
+    assert answer["run"]["ok"], answer["run"]
+    old, scene_frames, new = frame_hashes(files["last"]), frame_hashes(files["fronted"]), frame_hashes(made)
+    assert new == old[:168] + scene_frames[24:72] + old[216:]
+    assert frame_times(made) == frame_times(files["last"])
+
+
+def test_a_picture_the_replacement_lacks_is_never_left_in(files, home):
+    """The chapter's frames that stay the main file's own may only be black ones."""
+    answer = rtk_tool("segment_replacer", "check", "--chapter", "3", files["last"], files["fronted_short"], home=home)
     assert not answer["ready"]
     assert verdicts(answer)["Frame count"] == "fail"
 

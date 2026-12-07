@@ -70,10 +70,19 @@ maintainer (2026-12-06):
 
 - **Only video frames are swapped.** The main file's audio, subtitles and
   chapters are kept whole, so nothing after the piece moves; the
-  replacement's audio is not used. The two stretches must be the same number
-  of frames.
+  replacement's audio is not used. As many frames are put in as are taken out.
+- **The main file is the timeline; the pictures say where the scene sits on
+  it** (maintainer, 2026-12-07; `find_shift` in `check.cpp`). The two files'
+  chapter marks need not agree: a creditless file may open with black the
+  episode does not have, and end with more or less black than the episode. The
+  chapter's frames are laid over the replacement at every shift up to 500
+  frames, and the best fit is then judged by every check below. Only black at
+  the edges may differ: extra black in the replacement is left out, and where
+  it has too little, the episode's own black frames stay. A frame of the
+  chapter that shows a picture and has no partner refuses the pair. A cut may
+  move into black that both files have, to reach a key frame of both.
 - **Check before anything is written** (`check.cpp`): the same kind of video;
-  the same frame count; all four cuts on key frames with nothing leaning
+  where the scene fits; all four cuts on key frames with nothing leaning
   across a cut; every frame of the piece, counted from its first frame, most
   like the frame at the same place in the replacement (±3 frames tried); the
   first and the last second each fitting best unmoved (±12 frames tried);

@@ -124,6 +124,8 @@ struct Stretch {
 
 struct Report {
     FileInfo main, replacement;
+    // Where the replacement fits on the main file's timeline: the whole chapter, or the chapter less black frames
+    // at its edges that the replacement has no partner for.
     int main_first = 0, main_end = 0;               // the frames replaced: first, and one past the last
     int replacement_first = 0, replacement_end = 0; // the frames put in their place
     std::vector<Finding> findings;
