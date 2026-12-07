@@ -11,12 +11,16 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMimeData>
 #include <QPushButton>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QUrl>
 
 #include "ToolPages.h"
 #include "app/catalog.h"
@@ -82,6 +86,19 @@ void MainWindow::clickButtons(const QStringList &steps) {
         if (what == QStringLiteral("click")) {
             for (QPushButton *button : page->findChildren<QPushButton *>())
                 if (button->text() == rest) button->click();
+        } else if (what == QStringLiteral("drop")) {
+            // on the page's first list that takes files
+            for (QAbstractItemView *list : page->findChildren<QAbstractItemView *>()) {
+                if (!list->acceptDrops()) continue;
+                QMimeData dropped;
+                dropped.setUrls({QUrl::fromLocalFile(rest)});
+                // (a drop only counts after the drag has come in)
+                QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &dropped, Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(list->viewport(), &enter);
+                QDropEvent drop(QPointF(5, 5), Qt::CopyAction, &dropped, Qt::LeftButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(list->viewport(), &drop);
+                break;
+            }
         } else if (what == QStringLiteral("fill")) {
             const auto boxes = page->findChildren<QLineEdit *>(Qt::FindChildrenRecursively);
             QList<QLineEdit *> plain; // not the text box inside a number box
@@ -133,15 +150,21 @@ void MainWindow::saveScreenshots(const QString &folder) {
         // a dialog of the page that is open
         for (QDialog *dialog : page->findChildren<QDialog *>())
             if (dialog->isVisible()) dialog->grab().save(QStringLiteral("%1/%2-dialog.png").arg(folder, qs(id)));
-        // a page with tabs of its own: each of them too
-        if (auto *inner = page->findChild<QTabWidget *>()) {
+        // a page with tabs of its own, and tabs in those: each of them too
+        int shot = 1;
+        for (QTabWidget *inner : page->findChildren<QTabWidget *>()) {
             for (int i = 1; i < inner->count(); i++) {
+                // the tabs this one is in, brought to the front
+                for (QWidget *child = inner; child != page; child = child->parentWidget())
+                    for (QTabWidget *outer : page->findChildren<QTabWidget *>())
+                        if (const int at = outer->indexOf(child); at >= 0) outer->setCurrentIndex(at);
                 inner->setCurrentIndex(i);
                 QCoreApplication::processEvents();
-                page->grab().save(QStringLiteral("%1/%2-%3.png").arg(folder, qs(id)).arg(i + 1));
+                page->grab().save(QStringLiteral("%1/%2-%3.png").arg(folder, qs(id)).arg(++shot));
             }
             inner->setCurrentIndex(0);
         }
+        for (QTabWidget *inner : page->findChildren<QTabWidget *>()) inner->setCurrentIndex(0);
     }
 }
 

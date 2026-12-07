@@ -22,7 +22,7 @@ constexpr std::array<ToolInfo, 21> kTools = {{
     {"media_info", "Media Info", "Media Info", false},
     {"mkv_combiner", "MKV Combiner", "MKV Combiner", false},
     {"video_sync", "Video Sync (Audio Alignment)", "Video Sync", false},
-    {"audio_comparison_analysis", "Audio Comparison Analysis", "Audio Comparison Analysis", false},
+    {"audio_comparison_analysis", "Audio Comparison Analysis", "Audio Comparison Analysis", true},
     {"audio_authenticity", "Audio Authenticity & Provenance", "Audio Authenticity", false},
     {"ffmpeg_dvd_gui", "FFmpeg DVD Remuxer", "FFmpeg DVD Remuxer", false},
     {"video_source_analyzer", "Video Source Analyzer", "Video Source Analyzer", false},

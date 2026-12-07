@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "tools/audio_comparison_analysis/AudioComparisonPage.h"
 #include "tools/crc_tool/CrcToolPage.h"
 #include "tools/media_comparator/MediaComparatorPage.h"
 #include "tools/mkv_lossless_keeper/MkvLosslessKeeperPage.h"
@@ -18,7 +19,9 @@ struct Maker {
 };
 
 // One line per ported tool.
-constexpr std::array<Maker, 7> kMakers = {{
+constexpr std::array<Maker, 8> kMakers = {{
+    {"audio_comparison_analysis",
+     [](const ToolContext &c, QWidget *p) -> ToolPage * { return new AudioComparisonPage(c, p); }},
     {"crc_tool", [](const ToolContext &c, QWidget *p) -> ToolPage * { return new CrcToolPage(c, p); }},
     {"media_comparator", [](const ToolContext &c, QWidget *p) -> ToolPage * { return new MediaComparatorPage(c, p); }},
     {"mkv_lossless_keeper",

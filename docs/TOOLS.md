@@ -21,7 +21,7 @@ checked against the Python app's.
 | `media_info` | Media Info | later | not ported |
 | `mkv_combiner` | MKV Combiner | later | not ported |
 | `video_sync` | Video Sync (Audio Alignment) | later | not ported |
-| `audio_comparison_analysis` | Audio Comparison Analysis | later | not ported |
+| `audio_comparison_analysis` | Audio Comparison Analysis | second | ported |
 | `audio_authenticity` | Audio Authenticity & Provenance | later | not ported |
 | `ffmpeg_dvd_gui` | FFmpeg DVD Remuxer | later | not ported |
 | `video_source_analyzer` | Video Source Analyzer | later | not ported |
@@ -157,8 +157,8 @@ machine has no ffmpeg with libx264 to make them).
 Each was found while porting; the maintainer has been told. Everything else
 is held against the Python code by `tests/test_crc_tool.py`,
 `tests/test_tmm_cleaner.py`, `tests/test_mkv_lossless_keeper.py`,
-`tests/test_mkv_splitter.py`, `tests/test_media_comparator.py` and
-`tests/test_video_renamer.py`.
+`tests/test_mkv_splitter.py`, `tests/test_media_comparator.py`, `tests/test_video_renamer.py` and
+`tests/test_audio_comparison_analysis.py`.
 
 - **`crc_tool`, "Strip existing CRC first"**: the box did nothing in the
   Python tool (an existing CRC is always replaced). It is not in the native
@@ -247,9 +247,44 @@ is held against the Python code by `tests/test_crc_tool.py`,
   complete"); the list starts sorted A to Z; hovering a file shows every
   reference's score; a folder can be dropped on its box.
 
+- **`audio_comparison_analysis`, which track**: any audio track of a file can
+  be taken, by the list or by its language, and one file can be listed once
+  for each of its tracks. The Python tool only ever reads a file's first.
+  Of a track in a file with others, the length, size and bitrate are the
+  track's own (the Python tool takes the whole file's, and calls a track
+  damaged when the film's picture is half a second longer).
+- **`audio_comparison_analysis`, the same audio** (maintainer, 2026-12-07): a
+  track that is the reference's very samples, at the same time or shifted, is
+  said to be, above any score, with what differs all the same: the volume tag
+  of AC-3 and E-AC-3 (dialnorm) and the start in the file. (Two releases of
+  one episode turned out to be one encode with that tag changed.)
+- **`audio_comparison_analysis`, not the same audio** (maintainer,
+  2026-12-07): when no one delay fits (the pieces' delays are all over the
+  place), the track does not match, and is not compared moment by moment. The
+  Python tool's test cannot fail: it asks for a confidence of 0.7, and noise
+  has 7. A clean step in the delay (a splice) is still a match.
+- **`audio_comparison_analysis`, the settings are what they were meant to be**
+  (maintainer, 2026-12-07). The Python window's boxes keep two decimals, so it
+  works with a clip warning of 0.00 instead of 0.001 (every file is marked as
+  clipping), a limiting ratio of 0.01 instead of 0.005, and others. The
+  settings that nothing reads are not in the page (crest reference, the
+  loudness range's three, NR cutoff and drop, SCC confidence).
+- **`audio_comparison_analysis`, a small lossy file** is decoded to 32-bit
+  floats like a large one; the Python tool gets 16-bit samples of it.
+- **`audio_comparison_analysis`, the sentence about a file** tells of a
+  loudness offset; the Python tool writes it before it knows of one.
+- **`audio_comparison_analysis`, the pictures** are drawn by the page at the
+  size they are shown, not saved as PNG files, and the spectrogram's pitches
+  are where its scale says (the Python picture has an even scale beside a mel
+  one). The first file added is the reference until another is chosen.
+
 ## Come back to later
 
 - **`media_comparator`, "Analyze Container Delay"**: left out of the first
   port. It needs a track written out by mkvextract to hash it (the one place
   in the first batch that writes a work file); whether to keep it, and how,
   is the maintainer's to decide.
+- **`audio_comparison_analysis`, further checks** the maintainer has in mind
+  from before the port: what was added or taken out at which moment (the
+  difference of two aligned tracks, second by second), every measurement per
+  channel, fake 24-bit and fake high-rate tracks.

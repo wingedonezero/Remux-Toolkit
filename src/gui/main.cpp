@@ -6,10 +6,11 @@
 // --screenshot <folder>: with --smoke-test, every open tool's tab is saved
 // there as <tool id>.png before the window closes (so a page can be looked at
 // without a screen).
-// --fill <n>=<text>, --select <n>=<index>, --click <button text>: with
+// --fill <n>=<text>, --select <n>=<index>, --drop <file>, --click <button text>: with
 // --smoke-test, done in the order given on the last opened tool's page once
 // the window is up: its n-th text box (from 0) given that text, its n-th
-// drop-down list set to that entry, the button of that text clicked.
+// drop-down list set to that entry, the file dropped on its list of files, the
+// button of that text clicked.
 // --wait <ms>: how long --smoke-test waits before the screenshots and the
 // close (for what a click started).
 // --check-tooltips: with --smoke-test, every control of the open pages that
@@ -91,7 +92,7 @@ int main(int argc, char **argv) {
         const rtk::ToolInfo *tool = arg == "--open" && i + 1 < argc ? rtk::find_tool(argv[i + 1]) : nullptr;
         if (arg == "--smoke-test") {
             smokeTest = true;
-        } else if ((arg == "--click" || arg == "--fill" || arg == "--select") && i + 1 < argc) {
+        } else if ((arg == "--click" || arg == "--fill" || arg == "--select" || arg == "--drop") && i + 1 < argc) {
             clicks.append(QString::fromLocal8Bit(argv[i]).mid(2) + QLatin1Char(' ') +
                           QString::fromLocal8Bit(argv[i + 1]));
             i++;
