@@ -123,6 +123,7 @@ SegmentReplacerPage::SegmentReplacerPage(const ToolContext &context, QWidget *pa
     chapter_->setToolTip(QStringLiteral(
         "The chapter of the main file whose video is replaced, counted from 1.\n"
         "The stretch runs from this chapter's mark to the next chapter's mark (or the end of the file).\n"
+        "Black frames at its edges that the replacement has nothing for stay the main file's own.\n"
         "Check shows the exact frames and times it works out."));
     form->addRow(QStringLiteral("Chapter to replace:"), chapter_);
 
@@ -130,7 +131,8 @@ SegmentReplacerPage::SegmentReplacerPage(const ToolContext &context, QWidget *pa
     replacement_->setPlaceholderText(QStringLiteral("The clean scene: drag an MKV here, or paste a path..."));
     replacement_->setToolTip(QStringLiteral(
         "The file the new frames come from (the creditless scene). Only its video is used; its audio is ignored.\n"
-        "It must be the same kind of video and exactly as many frames as the chapter it replaces."));
+        "It must be the same kind of video, and have every picture of the chapter it replaces. Where in it the scene\n"
+        "starts is worked out from the pictures: black before or after the scene is left out."));
     form->addRow(QStringLiteral("Replacement file:"),
                  fileRow(replacement_, this, QStringLiteral("Choose the replacement file"),
                          QStringLiteral("Choose the replacement file (the creditless scene).")));
@@ -171,10 +173,12 @@ SegmentReplacerPage::SegmentReplacerPage(const ToolContext &context, QWidget *pa
     auto *buttons = new QHBoxLayout;
     check_ = new QPushButton(QStringLiteral("Check"));
     check_->setToolTip(QStringLiteral(
-        "Reads both files and reports, without writing anything: whether the two stretches are the same number of\n"
-        "frames, whether every frame of the scene pairs with the frame at the same place in the replacement (counted\n"
-        "from the first frame), whether the first and last frames line up, and whether the video can be cut at those\n"
-        "points without re-encoding. Takes about as long as decoding the chapter twice."));
+        "Reads both files and reports, without writing anything: where in the chapter the replacement's frames sit "
+        "(found\n"
+        "from the pictures), whether every frame pairs with the frame at its place, whether the first and last frames "
+        "line\n"
+        "up, whether black frames are at the same places in both, and whether the video can be cut there without\n"
+        "re-encoding. Takes about as long as decoding the chapter twice."));
     connect(check_, &QPushButton::clicked, this, [this] { startCheck(); });
     replace_ = new QPushButton(QStringLiteral("Replace"));
     replace_->setToolTip(QStringLiteral(
@@ -217,10 +221,10 @@ SegmentReplacerPage::SegmentReplacerPage(const ToolContext &context, QWidget *pa
     auto *pictures = new QGroupBox(QStringLiteral("The frames at the joins (after Check)"));
     pictures->setToolTip(QStringLiteral(
         "The frames either side of each join, as small pictures. The replacement's first frame should be the same\n"
-        "picture as the chapter's first frame (without the credits), and likewise the last."));
+        "picture as the first frame replaced (without the credits), and likewise the last."));
     auto *picturesLayout = new QHBoxLayout(pictures);
-    const char *const captions[6] = {"Main: last frame before",  "Main: first frame of the chapter",
-                                     "Replacement: first frame", "Main: last frame of the chapter",
+    const char *const captions[6] = {"Main: last frame before",  "Main: first frame replaced",
+                                     "Replacement: first frame", "Main: last frame replaced",
                                      "Replacement: last frame",  "Main: first frame after"};
     for (const char *caption : captions) {
         auto *cell = new QVBoxLayout;
@@ -383,6 +387,7 @@ void SegmentReplacerPage::startCheck() {
                 status_->setText(report.ready ? QStringLiteral("Everything checks out. Replace makes the new file.")
                                               : QStringLiteral("Not possible as it is: see the rows marked FAIL."));
                 report_ = report;
+                progress_->setValue(100);
             });
         },
         [this] { setBusy(false); });

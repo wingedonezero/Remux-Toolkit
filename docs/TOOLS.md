@@ -70,12 +70,27 @@ maintainer (2026-12-06):
 
 - **Only video frames are swapped.** The main file's audio, subtitles and
   chapters are kept whole, so nothing after the piece moves; the
-  replacement's audio is not used. The two stretches must be the same number
-  of frames.
+  replacement's audio is not used. As many frames are put in as are taken out.
+- **The main file is the timeline; the pictures say where the scene sits on
+  it** (maintainer, 2026-12-07; `find_shift` in `check.cpp`). The two files'
+  chapter marks need not agree: a creditless file may open with black the
+  episode does not have, and end with more or less black than the episode. The
+  chapter's frames are laid over the replacement at every shift up to 500
+  frames, and the best fit is then judged by every check below. Only black at
+  the edges may differ: extra black in the replacement is left out, and where
+  it has too little, the episode's own black frames stay. A frame of the
+  chapter that shows a picture and has no partner refuses the pair. A cut may
+  move into black that both files have, to reach a key frame of both.
 - **Check before anything is written** (`check.cpp`): the same kind of video;
-  the same frame count; all four cuts on key frames with nothing leaning
+  where the scene fits; all four cuts on key frames with nothing leaning
   across a cut; every frame of the piece, counted from its first frame, most
-  like the frame at the same place in the replacement (±3 frames tried); the
+  like the frame at the same place in the replacement (±3 frames tried);
+  every picture change of the replacement, black to picture and back included,
+  on the very same frame in the main file, so that the frames between two
+  changes are as many in both, still or black or not (maintainer, 2026-12-07:
+  a still cannot say where it belongs, the frame it changes on can; one change
+  out of place fails. On the two real pairs at hand all 1,487 and all 2,322
+  are in place, and a pair moved by a frame has next to none); the
   first and the last second each fitting best unmoved (±12 frames tried);
   black frames place by place over the whole piece (black in one file and
   a picture in the other fails either way round, so a run of black before a
@@ -120,6 +135,16 @@ maintainer (2026-12-06):
   when done.
 - A replacement whose track does not state its frame duration is judged by
   its frames' own times; a main file that does not is refused.
+
+**Real pairs kept for it** (maintainer's machine,
+`~/Desktop/Makemkv/Segment Test files/<show>/<episode>/`, each file's CRC-32
+in its name). Run `rtk segment_replacer check` over them when this tool's code
+changes; it only reads. What each must give:
+
+| Pair | Chapter | Main file's frames | Replacement's | What it is a case of |
+|---|---|---|---|---|
+| DanMachi S1E6 | 5 | 27872 to 33637 | 0 to 5765 | the chapters fit whole; a junk chapter after |
+| DanMachi S4E22 | 5 | 30586 to 34045 | 24 to 3483 | black before the scene, the episode's closing black kept, the file's last chapter |
 
 Left for later: H.264 only (HEVC and MPEG-2 need their cutters wired in and
 their own checks); progressive video only; one chapter a run. Held by
