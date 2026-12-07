@@ -45,14 +45,17 @@ def with_chapters(video: Path, out: Path, marks: list[str]) -> None:
 
 
 def scene(folder: Path, name: str, first: int, frames: int, marks: list[str], black: int = 24, lead: int = 0,
-          before: int = 0, dark_from: int | None = None) -> Path:
+          before: int = 0, dark_from: int | None = None,
+          order: list[int] | None = None) -> Path:
     """The clean scene: `frames` frames of the picture from frame `first` (its first `lead` frames blacked out), then
     black; chapters at `marks`. before: that many black frames in front of it all; dark_from: the scene is black from
-    that frame of it on."""
+    that frame of it on; order: which of its frames is shown at each place."""
     raw = folder / f"{name}.raw.mkv"
     blank = f",drawbox=enable='lt(n,{lead})':color=black:t=fill" if lead else ""
     if dark_from is not None:
         blank += f",drawbox=enable='gte(n,{dark_from})':color=black:t=fill"
+    if order is not None:
+        blank = f",shuffleframes={' '.join(map(str, order))}" + blank
     front = f"color=black:size={SIZE}:rate={RATE}:d={before / RATE}[f];" if before else ""
     sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", PICTURE,
        "-f", "lavfi", "-i", f"color=black:size={SIZE}:rate={RATE}:d={black / RATE}",
@@ -101,8 +104,25 @@ def files(tmp_path_factory) -> dict[str, Path]:
        *X264, "-c:a", "flac", last_raw)  # fmt: skip
     last = folder / "last.mkv"
     with_chapters(last_raw, last, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
+    # an episode of still pictures, each held for 12 frames, with its credits over chapter 2
+    still_raw = folder / "still.raw.mkv"
+    sh(HOST_FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-t", str(TOTAL / RATE), "-i", PICTURE,
+       "-vf", f"shuffleframes={' '.join(['0'] * 12 + ['12'] * 12)},"
+              "drawbox=enable='between(n,108,155)':x=110:y=70:w=100:h=30:color=white:t=fill",
+       *X264, still_raw)  # fmt: skip
+    still = folder / "still.mkv"
+    with_chapters(still_raw, still, ["00:00:00.000", "00:00:04.000", "00:00:07.000"])
+    held = [k // 12 * 12 for k in range(END - FIRST)]
+    marks = ["00:00:00.000", "00:00:03.000"]
     return {
         "folder": folder,
+        "still": still,
+        "held": scene(folder, "held", FIRST, END - FIRST, marks, order=held),
+        # one of its stills comes a frame late; every other change is where it should be
+        "held_late": scene(folder, "held_late", FIRST, END - FIRST, marks, order=[*held[:36], held[35], *held[37:]]),
+        # as many frames, but one left out at 30 and one doubled at 51
+        "skipped": scene(folder, "skipped", FIRST, END - FIRST, marks, lead=BLACK,
+                         order=[*range(30), *range(31, 52), *range(51, 72)]),  # fmt: skip
         "last": last,
         # its scene, a second of black before it, and the junk chapter after: 72 frames to the mark, as the chapter is
         "fronted": scene(folder, "fronted", END, 48, ["00:00:00.000", "00:00:03.000"], before=24, dark_from=36),
@@ -193,6 +213,26 @@ def test_a_picture_the_replacement_lacks_is_never_left_in(files, home):
     answer = rtk_tool("segment_replacer", "check", "--chapter", "3", files["last"], files["fronted_short"], home=home)
     assert not answer["ready"]
     assert verdicts(answer)["Frame count"] == "fail"
+
+
+def test_stills_are_placed_by_the_frames_they_change_on(files, home):
+    """Still pictures say nothing by themselves: each change is on the same frame, so the frames between are as many."""
+    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["still"], files["held"], home=home)
+    assert answer["ready"], answer["findings"]
+    found = verdicts(answer)
+    assert found["Changes in order"] == found["Start of the piece"] == found["End of the piece"] == "pass"
+    text = {f["name"]: f["text"] for f in answer["findings"]}
+    assert "5 picture changes" in text["Changes in order"] and "without a change is 12 frame(s)" in text["Changes in order"]
+
+    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["still"], files["held_late"], home=home)
+    assert not answer["ready"]
+    assert verdicts(answer)["Changes in order"] == "fail"
+
+
+def test_a_frame_left_out_and_one_doubled_is_refused(files, home):
+    answer = rtk_tool("segment_replacer", "check", "--chapter", "2", files["episode"], files["skipped"], home=home)
+    assert not answer["ready"]
+    assert verdicts(answer)["Changes in order"] == "fail"
 
 
 def test_run_refuses_what_check_refuses(files, home):

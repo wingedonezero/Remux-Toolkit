@@ -84,7 +84,13 @@ maintainer (2026-12-06):
 - **Check before anything is written** (`check.cpp`): the same kind of video;
   where the scene fits; all four cuts on key frames with nothing leaning
   across a cut; every frame of the piece, counted from its first frame, most
-  like the frame at the same place in the replacement (±3 frames tried); the
+  like the frame at the same place in the replacement (±3 frames tried);
+  every picture change of the replacement, black to picture and back included,
+  on the very same frame in the main file, so that the frames between two
+  changes are as many in both, still or black or not (maintainer, 2026-12-07:
+  a still cannot say where it belongs, the frame it changes on can; one change
+  out of place fails. On the two real pairs at hand all 1,487 and all 2,322
+  are in place, and a pair moved by a frame has next to none); the
   first and the last second each fitting best unmoved (±12 frames tried);
   black frames place by place over the whole piece (black in one file and
   a picture in the other fails either way round, so a run of black before a

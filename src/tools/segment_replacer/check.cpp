@@ -714,6 +714,52 @@ Result<Report> check(const Request &request, const Progress &progress, const std
                      : "",
                  cannot_tell));
 
+    // A still picture cannot say where it belongs, but the frame on which it
+    // changes can: every change of the replacement's picture must be on the
+    // very same frame in the main file. With the changes in place, the frames
+    // between two of them are as many in both, still or not, and so are those
+    // before the first and after the last. (The replacement's changes: the
+    // main file has more, its credits coming and going.)
+    int changes = 0, misplaced = 0, first_misplaced = -1, first_change = -1, last_change = -1, longest_still = 0;
+    {
+        constexpr double kChange = 0.5; // what two encodes of one picture are apart is well below this
+        constexpr double kClear = 0.25; // of the change itself: how much nearer to one side of it than to the other
+        for (int k = 1; k < piece; k++) {
+            const std::uint8_t *before = rf.at(R0 + k - 1), *after = rf.at(R0 + k);
+            const double change = distance(before, after);
+            if (change < kChange) continue;
+            // + : the main file is on the same side of the change as the replacement; - : on the other
+            const double was = (distance(mf.at(S + k - 1), after) - distance(mf.at(S + k - 1), before)) / change;
+            const double is = (distance(mf.at(S + k), before) - distance(mf.at(S + k), after)) / change;
+            if (was < -kClear || is < -kClear) {
+                if (first_misplaced < 0) first_misplaced = k;
+                misplaced++;
+            } else if (was > kClear && is > kClear) {
+                longest_still = std::max(longest_still, k - std::max(last_change, 0));
+                if (first_change < 0) first_change = k;
+                last_change = k;
+                changes++;
+            }
+        }
+        if (changes > 0) longest_still = std::max(longest_still, piece - last_change);
+    }
+    const bool in_order = changes > 0 && misplaced == 0;
+    if (misplaced > 0)
+        find("Changes in order", Verdict::Fail,
+             std::format("{} of the replacement's {} picture changes are not on the same frame in the main file, the "
+                         "first at frame {} of the piece ({}): the frames between the changes are not as many in both.",
+                         misplaced, misplaced + changes, first_misplaced, frame_time(m, S + first_misplaced)));
+    else if (changes == 0)
+        find("Changes in order", Verdict::Note,
+             "The picture does not change clearly anywhere in the piece, so there is nothing to count between.");
+    else
+        find(
+            "Changes in order", Verdict::Pass,
+            std::format("Every one of the replacement's {} picture changes is on the very same frame in the main file, "
+                        "so the frames between them are as many in both. The longest stretch without a change is {} "
+                        "frame(s).",
+                        changes, longest_still));
+
     // The two joins: the whole first and last second moved a frame at a time. Where does it fit best?
     const auto fit = [&](int from, int frames) {
         double best = 1e18, second = 1e18;
@@ -763,13 +809,18 @@ Result<Report> check(const Request &request, const Progress &progress, const std
                              start ? "first" : "last", std::abs(shift), shift > 0 ? "later" : "earlier",
                              start ? "first" : "last", start ? "first" : "last"));
         else
-            find(name, clear ? Verdict::Pass : Verdict::Note,
+            find(name, clear || in_order ? Verdict::Pass : Verdict::Note,
                  std::format("The {} frame put in is the {} frame taken out ({:.1f} dB alike){}.",
                              start ? "first" : "last", start ? "first" : "last", edge_db,
                              clear ? std::format("; moving the replacement a frame either way fits the {} second worse",
                                                  start ? "first" : "last")
-                                   : "; the picture is still there, so the frames around it cannot confirm it (the "
-                                     "whole piece does, above)"));
+                             : in_order
+                                 ? std::format("; the picture holds still here, and the {} change, {} frame(s) {}, is "
+                                               "on the same frame in both",
+                                               start ? "first" : "last", start ? first_change : piece - last_change,
+                                               start ? "on" : "before the end")
+                                 : std::string("; the picture holds still here and changes nowhere, so nothing can "
+                                               "confirm it")));
     }
 
     // Black frames, over the whole piece, place by place: a run of black
