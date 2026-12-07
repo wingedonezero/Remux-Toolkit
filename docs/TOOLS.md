@@ -62,27 +62,36 @@ checked against the Python app's.
 
 ## Tools the Python app never had
 
-### `segment_replacer`: one chapter's video replaced, frame for frame
+### `segment_replacer`: creditless scenes put into an episode, frame for frame
 
-For a creditless ending (or opening) that a disc carries as a file of its
-own: the episode's chapter is replaced by that scene. Decided with the
-maintainer (2026-12-06):
+For a creditless opening or ending that a disc carries as a file of its own:
+it takes the place of the same scene in the episode. Several scenes go in in
+one run. Decided with the maintainer (2026-12-06 and 07):
 
 - **Only video frames are swapped.** The main file's audio, subtitles and
-  chapters are kept whole, so nothing after the piece moves; the
-  replacement's audio is not used. As many frames are put in as are taken out.
-- **The main file is the timeline; the pictures say where the scene sits on
-  it** (maintainer, 2026-12-07; `find_shift` in `check.cpp`). The two files'
-  chapter marks need not agree: a creditless file may open with black the
-  episode does not have, and end with more or less black than the episode. The
-  chapter's frames are laid over the replacement at every shift up to 500
-  frames, and the best fit is then judged by every check below. Only black at
-  the edges may differ: extra black in the replacement is left out, and where
-  it has too little, the episode's own black frames stay. A frame of the
-  chapter that shows a picture and has no partner refuses the pair. A cut may
-  move into black that both files have, to reach a key frame of both.
-- **Check before anything is written** (`check.cpp`): the same kind of video;
-  where the scene fits; all four cuts on key frames with nothing leaning
+  chapters are kept whole, so nothing after a piece moves; the scene's audio is
+  not used. As many frames are put in as are taken out.
+- **The main file is the timeline, and the pictures say where a scene sits on
+  it** (`find_place` in `check.cpp`). Chapter marks are not needed: a scene may
+  start minutes before the chapter its credits are in. The episode is looked
+  through once as tiny pictures, the scene's frames are laid over it at every
+  place, and the best is then judged by every check below. A chapter can be
+  named to look in and around only, which is quicker; the scene then has to
+  cover everything the chapter shows.
+- **The whole scene goes in, from its first picture to its last.** Black that
+  its file has before and after it is left out (the discs have a second of it
+  at either end), and the episode keeps its own frames there; but where the
+  episode has credits over black, the scene's black replaces them. A cut that
+  has to move to reach a key frame of both files goes out into the scene's
+  black, never in over frames that look alike: a credit can be small.
+- **What differs is shown, not judged**: a title or a sign is as different from
+  the creditless picture as a credit is (DanMachi S5E15 has its title over the
+  last seconds of the ending, and the creditless ending does not). Every
+  stretch is listed with its clearest frame beside the scene's, measured by the
+  patch that differs most so that small text counts, and the episode can keep
+  its own frames from or up to one of them.
+- **Check before anything is written** (`check.cpp`), each scene: the same kind of video;
+  where it fits; all four cuts on key frames with nothing leaning
   across a cut; every frame of the piece, counted from its first frame, most
   like the frame at the same place in the replacement (±3 frames tried);
   every picture change of the replacement, black to picture and back included,
@@ -138,7 +147,7 @@ maintainer (2026-12-06):
 
 **Real pairs kept for it** (maintainer's machine,
 `~/Desktop/Makemkv/Segment Test files/<show>/<episode>/`, each file's CRC-32
-in its name, and a `How to replace` text beside them). Run `rtk segment_replacer check` over them when this tool's code
+in its name, and a `How to replace` text beside them). Run `rtk segment_replacer check <episode> <scene> ...` over them when this tool's code
 changes; it only reads. What each must give:
 
 | Pair | Chapter | Main file's frames | Replacement's | What it is a case of |
@@ -146,9 +155,11 @@ changes; it only reads. What each must give:
 | DanMachi S1E6 | 5 | 27872 to 33637 | 0 to 5765 | the chapters fit whole; a junk chapter after |
 | DanMachi S4E20 | 3 | 29302 to 33923 | 24 to 4645 | black before the scene; both joins on a picture, the preview right after |
 | DanMachi S4E22 | 5 | 30586 to 34045 | 24 to 3483 | black before the scene, the episode's closing black kept, the file's last chapter |
+| DanMachi S5E15, opening | 1 | 0 to 4004 | 24 to 4028 | from the episode's very first frame |
+| DanMachi S5E15, ending | 3 to 4 | 26956 to 34045 | 24 to 7113 | starts between two chapter marks, 2:48 before the credits; a title at its end. With `--to 1415800` (the title kept): 26956 to 33868 |
 
 Left for later: H.264 only (HEVC and MPEG-2 need their cutters wired in and
-their own checks); progressive video only; one chapter a run. Held by
+their own checks); progressive video only. Held by
 `tests/test_segment_replacer.py` (a made episode and scene; skipped when the
 machine has no ffmpeg with libx264 to make them).
 

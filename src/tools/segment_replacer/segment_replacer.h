@@ -98,11 +98,21 @@ struct FileInfo {
 };
 Result<FileInfo> probe(const std::string &path, const std::atomic<bool> *cancel = nullptr);
 
+// A scene to put in: a file, or some of its chapters.
+struct Part {
+    std::string file;
+    // Where it is looked for: the main file's chapter (from 1), or 0: the whole of it. With a chapter given, the scene
+    // has to cover everything the chapter shows.
+    int chapter = 0;
+    int use_first = 0, use_last = 0; // which of the scene file's chapters, from 1; 0: the whole file
+    // The main file's own frames are kept before and after these times (ms); -1: the whole scene goes in. (For what is
+    // not a credit: an episode's title over the scene's last seconds.)
+    std::int64_t from_ms = -1, to_ms = -1;
+};
+
 struct Request {
-    std::string main_file, replacement_file;
-    int main_chapter = 1;                 // the chapter of the main file to replace, from 1
-    int replacement_first = 1;            // the replacement's chapters to use, first to last, from 1
-    int replacement_last = 1;             // (a replacement without chapters is used whole)
+    std::string main_file;
+    std::vector<Part> parts;
     std::string suffix = " (creditless)"; // the new file is "<main's name><suffix>.mkv", beside the main file
     bool decode_check = true;             // after: every frame decoded and compared too (some minutes)
     std::string temp_folder;              // where the joined video stream is written while it works
@@ -119,19 +129,27 @@ struct Finding {
 // A run of frames of the piece whose pictures are not the same in the two files (credits, usually).
 struct Stretch {
     int first = 0, last = 0; // frames, counted from the piece's start
-    double mean_db = 0;      // how alike, in dB (higher: more alike)
+    int clearest = 0;        // the frame of them that differs most: the one to look at
 };
 
-struct Report {
-    FileInfo main, replacement;
-    // Where the replacement fits on the main file's timeline: the whole chapter, or the chapter less black frames
-    // at its edges that the replacement has no partner for.
+// One scene, and where it goes.
+struct Placed {
+    FileInfo replacement;
+    // On the main file's timeline, from the scene's first picture to its last (and the black after it, where the main
+    // file has credits over black).
     int main_first = 0, main_end = 0;               // the frames replaced: first, and one past the last
     int replacement_first = 0, replacement_end = 0; // the frames put in their place
     std::vector<Finding> findings;
     std::vector<Stretch> differing;
     int frames_alike = 0; // frames of the piece that are the same picture in both
-    bool ready = false;   // nothing failed: the replacement can be made
+    bool ready = false;   // nothing failed
+};
+
+struct Report {
+    FileInfo main;
+    std::vector<Finding> findings; // of the main file, and of the parts together
+    std::vector<Placed> parts;     // as they were asked for
+    bool ready = false;            // nothing failed at all: the new file can be made
 };
 
 using Progress = std::function<void(const std::string &what, int percent)>;
