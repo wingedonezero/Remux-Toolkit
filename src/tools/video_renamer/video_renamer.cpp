@@ -17,29 +17,25 @@
 
 #include <json.hpp>
 
-#include "base/process.h"
 #include "base/pyos.h"
 #include "base/pytext.h"
 #include "base/shared_block.h"
 #include "media/chromaprint.h"
 #include "media/gpu_worker.h"
-#include "media/tools.h"
 #include "tools/video_renamer/features.h"
 #include "tools/video_renamer/media_io.h"
-#include "tools/video_renamer/scenes.h"
 
 namespace rtk::video_renamer {
 
 namespace {
 
-constexpr std::array<Mode, 7> kModes = {{
+constexpr std::array<Mode, 6> kModes = {{
     {"correlation", "Correlation (Audio)", true},
     {"chromaprint", "Chromaprint (Audio)", true},
     {"peak_matcher", "Peak Matcher (Audio)", true},
     {"invariant_matcher", "Invariant Matcher (Audio)", true},
     {"mfcc", "MFCC (Audio)", true},
     {"phash", "Perceptual Hash (Video)", false},
-    {"scene", "Scene Detection (Video)", false},
 }};
 
 constexpr int kFeatureRate = 22050;       // the peak and MFCC modes listen at this rate
@@ -114,7 +110,6 @@ class Cache {
         peaks; // ..., kind, start percent
     std::map<std::tuple<std::string, std::int64_t, int>, std::optional<std::vector<float>>> mfcc;
     std::map<std::pair<std::string, int>, std::optional<std::vector<PictureHash>>> pictures;
-    std::map<std::string, std::vector<double>> scenes;
 
     std::vector<StreamInfo> streams_of(const std::string &path, const std::atomic<bool> *cancel) {
         {
@@ -151,7 +146,6 @@ void clear(Cache &cache) {
     cache.peaks.clear();
     cache.mfcc.clear();
     cache.pictures.clear();
-    cache.scenes.clear();
 }
 
 // ---- files ----
@@ -442,69 +436,7 @@ std::optional<std::vector<PictureHash>> pictures_of(const std::string &path, con
     return result;
 }
 
-// The lengths of the video's scenes; none when it has no cut, or cannot be read.
-std::vector<double> scenes_of(const std::string &path, Cache &cache, const std::atomic<bool> *cancel) {
-    {
-        std::lock_guard lock(cache.mutex);
-        if (const auto found = cache.scenes.find(path); found != cache.scenes.end()) return found->second;
-    }
-    const auto ffprobe = media::our_program("ffprobe"), ffmpeg = media::our_program("ffmpeg");
-    if (!ffprobe || !ffmpeg) return {};
-    // the picture's size and the frame rate
-    std::string described;
-    ProcessOptions probe;
-    probe.on_stdout_bytes = [&](std::string_view bytes) { described += bytes; };
-    probe.on_stderr_line = [](std::string_view) {};
-    probe.cancel = cancel;
-    const auto probed = run_process({*ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                     "stream=width,height,avg_frame_rate,r_frame_rate", "-of", "json", path},
-                                    probe);
-    const nlohmann::json info = nlohmann::json::parse(described, nullptr, false);
-    if (!probed || !probed->ok() || !info.is_object() || !info.contains("streams") || info["streams"].empty())
-        return {};
-    const nlohmann::json &stream = info["streams"][0];
-    const int width = stream.value("width", 0), height = stream.value("height", 0);
-    std::int64_t fps_num = 0, fps_den = 0;
-    for (const char *key : {"avg_frame_rate", "r_frame_rate"}) {
-        const std::string rate = stream.value(key, std::string());
-        const std::size_t slash = rate.find('/');
-        if (slash == std::string::npos) continue;
-        fps_num = std::atoll(rate.substr(0, slash).c_str());
-        fps_den = std::atoll(rate.substr(slash + 1).c_str());
-        if (fps_num > 0 && fps_den > 0) break;
-    }
-    if (width <= 0 || height <= 0 || fps_num <= 0 || fps_den <= 0) return {};
-
-    // every frame as it is decoded, through a pipe
-    SceneDetector detector(width, height);
-    const std::size_t frame_bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3;
-    std::vector<std::uint8_t> frame;
-    frame.reserve(frame_bytes);
-    ProcessOptions decode;
-    decode.on_stderr_line = [](std::string_view) {};
-    decode.cancel = cancel;
-    decode.on_stdout_bytes = [&](std::string_view bytes) {
-        while (!bytes.empty()) {
-            const std::size_t take = std::min(bytes.size(), frame_bytes - frame.size());
-            frame.insert(frame.end(), bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(take));
-            bytes.remove_prefix(take);
-            if (frame.size() == frame_bytes) {
-                detector.feed(frame);
-                frame.clear();
-            }
-        }
-    };
-    const auto decoded = run_process({*ffmpeg, "-nostdin", "-v", "error", "-noautorotate", "-i", path, "-map", "0:v:0",
-                                      "-f", "rawvideo", "-pix_fmt", "bgr24", "-fps_mode", "passthrough", "-"},
-                                     decode);
-    if (!decoded || (cancel && cancel->load())) return {};
-    std::vector<double> durations = detector.scene_durations(fps_num, fps_den);
-    std::lock_guard lock(cache.mutex);
-    cache.scenes[path] = durations;
-    return durations;
-}
-
-// ---- the three ways a run goes ----
+// ---- the two ways a run goes ----
 
 struct Run {
     const std::vector<std::string> &references;
@@ -527,7 +459,8 @@ struct Run {
 };
 
 // Each remux file takes the reference it is most like, and a reference taken is out of the running.
-void run_correlation(const Run &run) {
+// An error: the GPU worker could not be had or failed, and the run ended there.
+Result<void> run_correlation(const Run &run) {
     const std::size_t n_refs = run.references.size(), n_remux = run.remuxes.size();
     run.progress(std::format("Analyzing {} reference files...", n_refs), 0);
     std::vector<std::optional<Template>> templates(n_refs);
@@ -549,7 +482,7 @@ void run_correlation(const Run &run) {
             run.progress(std::format("Analyzing reference files: {}/{}", analysed, n_refs),
                          static_cast<int>((static_cast<double>(analysed) / static_cast<double>(n_refs)) * 50));
         });
-    if (run.stopped()) return;
+    if (run.stopped()) return {};
 
     static const std::atomic<bool> never{false};
     Correlator correlator(run.cancel ? *run.cancel : never);
@@ -577,9 +510,9 @@ void run_correlation(const Run &run) {
             const std::size_t pairs = std::min(count, templates[r]->count);
             const auto compared = correlator.compare(templates[r]->chunks.data(), mine.data(), pairs);
             if (!compared) {
-                run.progress(std::format("Error: {}", compared.error().text), 0);
                 correlator.finish();
-                return;
+                if (run.stopped()) return {}; // the worker was ended by Stop
+                return std::unexpected(compared.error());
             }
             if (compared->first > best_score) {
                 best_score = compared->first;
@@ -597,14 +530,14 @@ void run_correlation(const Run &run) {
         }
     }
     correlator.finish();
-    if (run.stopped()) return;
+    if (run.stopped()) return {};
     for (std::size_t r = 0; r < n_refs; r++)
         if (templates[r]) run.unused(run.references[r]);
+    return {};
 }
 
 // What a mode keeps of one file, and how two of them compare.
-using Fingerprint = std::variant<ChromaprintFingerprint, PeakFingerprint, std::vector<float>, std::vector<PictureHash>,
-                                 std::vector<double>>;
+using Fingerprint = std::variant<ChromaprintFingerprint, PeakFingerprint, std::vector<float>, std::vector<PictureHash>>;
 
 struct Compared {
     double score = 0;
@@ -663,8 +596,8 @@ void run_fingerprints(const Run &run, const std::string &analysing, int analysin
 
 } // namespace
 
-void run_matching(const std::vector<std::string> &references, const std::vector<std::string> &remuxes,
-                  const Settings &given, Cache &cache, const Events &events, const std::atomic<bool> *cancel) {
+Result<void> run_matching(const std::vector<std::string> &references, const std::vector<std::string> &remuxes,
+                          const Settings &given, Cache &cache, const Events &events, const std::atomic<bool> *cancel) {
     Settings settings = given;
     settings.language = py::lower(settings.language);
     settings.num_workers = std::max(settings.num_workers, 1);
@@ -672,7 +605,7 @@ void run_matching(const std::vector<std::string> &references, const std::vector<
     const Mode *mode = find_mode(settings.mode);
     if (!mode) {
         run.progress("Invalid matcher mode", 0);
-        return;
+        return {};
     }
     run.progress(std::format("Starting {} matching with {} workers...", mode->id, settings.num_workers), 0);
     const auto as = [](auto value) -> std::optional<Fingerprint> {
@@ -680,7 +613,10 @@ void run_matching(const std::vector<std::string> &references, const std::vector<
         return Fingerprint(std::move(*value));
     };
     if (mode->id == "correlation") {
-        run_correlation(run);
+        if (auto done = run_correlation(run); !done) {
+            run.progress(std::format("Error: {}", done.error().text), 0);
+            return done;
+        }
     } else if (mode->id == "chromaprint") {
         run_fingerprints(
             run, "Analyzing files", 50,
@@ -709,7 +645,7 @@ void run_matching(const std::vector<std::string> &references, const std::vector<
                                 "MFCC similarity"};
             },
             "Failed to extract MFCC features");
-    } else if (mode->id == "phash") {
+    } else { // phash
         run_fingerprints(
             run, "Analyzing files", 90,
             [&](const std::string &path) { return as(pictures_of(path, settings, cache, cancel)); },
@@ -719,21 +655,9 @@ void run_matching(const std::vector<std::string> &references, const std::vector<
                 return Compared{score, std::format("Video pHash, offset={}", offset)};
             },
             "Failed to extract video frames");
-    } else {
-        run_fingerprints(
-            run, "Analyzing files", 90,
-            [&](const std::string &path) -> std::optional<Fingerprint> {
-                std::vector<double> scenes = scenes_of(path, cache, cancel);
-                if (scenes.empty()) return std::nullopt;
-                return Fingerprint(std::move(scenes));
-            },
-            [](const Fingerprint &a, const Fingerprint &b) {
-                return Compared{compare_scenes(std::get<std::vector<double>>(a), std::get<std::vector<double>>(b)),
-                                "Scene pattern matching"};
-            },
-            "Failed to detect scenes");
     }
     run.stopped() ? run.progress("Matching stopped", 0) : run.progress("Matching complete", 100);
+    return {};
 }
 
 } // namespace rtk::video_renamer

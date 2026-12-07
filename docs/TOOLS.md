@@ -10,7 +10,7 @@ checked against the Python app's.
 |---|---|---|---|
 | `silence_checker` | Leading Silence Checker | later | not ported |
 | `media_comparator` | Media Comparator | first | ported |
-| `video_renamer` | Video Episode Renamer | first | not ported |
+| `video_renamer` | Video Episode Renamer | first | ported |
 | `mkv_splitter` | MKV Episode Splitter | first | ported |
 | `makemkvcon_gui` | MakeMKVCon GUI | later | not ported |
 | `ifo_reader` | IFO Reader | later | not ported |
@@ -50,8 +50,15 @@ checked against the Python app's.
   ported. "Aligned Audio Comparison" is ported from the first commit's code
   (`114a22f`; the methods are empty in the Python tree as it stands). "Raw
   In-Memory Hash" hashes the stream as it arrives instead of holding it whole.
-- **`video_renamer`**: the correlation mode runs in a GPU worker, as
-  Video-Sync-GUI's does. Panako is not ported.
+- **`video_renamer`**: every mode but three. The correlation mode runs in a GPU
+  worker (`rtk-gpu`), as Video-Sync-GUI's does; Chromaprint is built in
+  (`libs/chromaprint`), in place of the installed `fpcalc`. Not ported:
+  **Panako**, and **VideoHash** (in the Python app as installed it fails on
+  every file, and leaves a copy of the video in the system's temp folder each
+  time). Taken out for now: **Scene Detection** (maintainer, 2026-12-06: not
+  used, and it decodes every frame of every file). It was written and gave the
+  Python tool's scores on made videos; its code is in the history (commit
+  `487c7f9`, `src/tools/video_renamer/scenes.{h,cpp}`).
 
 ## Tools the Python app never had
 
@@ -124,7 +131,8 @@ machine has no ffmpeg with libx264 to make them).
 Each was found while porting; the maintainer has been told. Everything else
 is held against the Python code by `tests/test_crc_tool.py`,
 `tests/test_tmm_cleaner.py`, `tests/test_mkv_lossless_keeper.py`,
-`tests/test_mkv_splitter.py` and `tests/test_media_comparator.py`.
+`tests/test_mkv_splitter.py`, `tests/test_media_comparator.py` and
+`tests/test_video_renamer.py`.
 
 - **`crc_tool`, "Strip existing CRC first"**: the box did nothing in the
   Python tool (an existing CRC is always replaced). It is not in the native
@@ -181,13 +189,36 @@ is held against the Python code by `tests/test_crc_tool.py`,
 - **`media_comparator`, Stop** (closing the tab) ends the ffmpeg that is
   running; the Python tool waits for the stream it is on.
 
+- **`video_renamer`, the sound the Peak, Invariant and MFCC modes hear**: two
+  minutes of one channel, as meant (maintainer, 2026-12-06). The Python tool
+  puts ffmpeg's `-t` after the output's name, where it is ignored, so it reads
+  to the end of the file, and it takes a stereo track's samples for one
+  channel's. What is made of the sound is the same: the tests give the Python
+  code the sound read rightly, and the scores agree.
+- **`video_renamer`, Chromaprint's scores** are within 0.002 of the Python
+  tool's: the library is the same, the resampling before it is not `fpcalc`'s
+  to the last bit.
+- **`video_renamer`, `.m2ts` files** are listed once, and a name that merely
+  ends in "ts" is not taken for a video (the Python list has `ts` without its
+  dot).
+- **`video_renamer`, the cache** keeps a fingerprint with what it was made
+  with (the sound track, the start offset, the algorithm), so a changed
+  setting is heeded at once; the Python tool gives the old one until the cache
+  is cleared. It is also emptied after a rename (it goes by file name).
+- **`video_renamer`, files whose lengths differ by more than 5 seconds** are
+  compared like any other. The Python tool's MFCC and Perceptual Hash
+  modes leave such a pair out, but only when an earlier run in the same window
+  happened to keep both lengths.
+- **`video_renamer`, the page**: the language box is there for the sound modes
+  only (the Python window has the code for it, not connected); files can be
+  renamed once the run has ended, not in the middle of it; a run that was
+  stopped or failed says so (the Python window always ends on "Matching
+  complete"); the list starts sorted A to Z; hovering a file shows every
+  reference's score; a folder can be dropped on its box.
+
 ## Come back to later
 
 - **`media_comparator`, "Analyze Container Delay"**: left out of the first
   port. It needs a track written out by mkvextract to hash it (the one place
   in the first batch that writes a work file); whether to keep it, and how,
   is the maintainer's to decide.
-- **`video_renamer`, which modes**: correlation is in. Of Chromaprint, Peak
-  Matcher, Invariant Matcher, MFCC, Perceptual Hash, Scene Detection and
-  VideoHash, which are ported is not decided. Whether the renamer's score is
-  the same number as Video-Sync-GUI's worker gives has not been compared.

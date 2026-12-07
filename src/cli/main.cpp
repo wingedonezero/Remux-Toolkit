@@ -113,7 +113,6 @@
 #include "tools/segment_replacer/segment_replacer.h"
 #include "tools/tmm_cleaner/tmm_cleaner.h"
 #include "tools/video_renamer/features.h"
-#include "tools/video_renamer/scenes.h"
 #include "tools/video_renamer/video_renamer.h"
 
 namespace {
@@ -801,26 +800,6 @@ int cmd_video_renamer(const Args &args) {
         }
         return 0;
     }
-    if ((what == "cv-resize" || what == "cv-hsv") && rest.size() >= 1) {
-        // a file of 8-bit BGR (cv-resize: then its width and height, and those to bring it to)
-        std::ifstream in(rest[0], std::ios::binary);
-        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        const std::span<const std::uint8_t> bgr(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size());
-        if (what == "cv-hsv")
-            print(renamer::cv_bgr_to_hsv(bgr));
-        else if (rest.size() == 5)
-            print(renamer::cv_resize_linear(bgr, std::atoi(rest[1].c_str()), std::atoi(rest[2].c_str()),
-                                            std::atoi(rest[3].c_str()), std::atoi(rest[4].c_str())));
-        return 0;
-    }
-    if (what == "scene-compare" && rest.empty()) {
-        json out = json::array();
-        for (const json &item : read_stdin())
-            out.push_back(
-                renamer::compare_scenes(item.at(0).get<std::vector<double>>(), item.at(1).get<std::vector<double>>()));
-        print(out);
-        return 0;
-    }
     if (what == "match" && rest.size() == 2) {
         json events = json::array();
         renamer::Events on;
@@ -834,9 +813,10 @@ int cmd_video_renamer(const Args &args) {
         };
         on.unused_ref = [&](const std::string &ref) { events.push_back({{"type", "unused_ref"}, {"ref", ref}}); };
         const auto cache = renamer::make_cache();
-        renamer::run_matching(renamer::video_files(rest[0]), renamer::video_files(rest[1]), settings, *cache, on);
+        const auto done =
+            renamer::run_matching(renamer::video_files(rest[0]), renamer::video_files(rest[1]), settings, *cache, on);
         print(events);
-        return 0;
+        return done ? 0 : 1;
     }
     return usage();
 }

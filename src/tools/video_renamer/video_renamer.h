@@ -14,14 +14,13 @@
 //   invariant_matcher  spectrogram, paired into hashes (features.h)
 //   mfcc               13 numbers describing two minutes of the audio's tone
 //   phash              perceptual hashes of 25 pictures of the video
-//   scene              the lengths of the video's scenes (scenes.h)
 //
 // The peak and MFCC modes listen to two minutes of one channel, as the
 // Python code meant to: there the limit was ignored and a stereo track was
 // read as if it were one channel (maintainer's decision, docs/TOOLS.md).
 //
-// Not ported, on the maintainer's word (docs/TOOLS.md): Panako, and
-// VideoHash (it fails on every file in the Python app as installed).
+// Not here, on the maintainer's word (docs/TOOLS.md): Panako, VideoHash (it
+// fails on every file in the Python app as installed) and Scene Detection.
 //
 // Nothing is written to disk but the renames themselves.
 
@@ -85,10 +84,12 @@ void clear(Cache &cache);
 // .m2ts), sorted.
 std::vector<std::string> video_files(const std::string &folder);
 
-// Matches every remux file. Events come from the calling thread.
-void run_matching(const std::vector<std::string> &references, const std::vector<std::string> &remuxes,
-                  const Settings &settings, Cache &cache, const Events &events,
-                  const std::atomic<bool> *cancel = nullptr);
+// Matches every remux file. Events come from the calling thread. An error:
+// the run could not be carried through (the GPU worker failed); it has been
+// said as the last progress message too.
+Result<void> run_matching(const std::vector<std::string> &references, const std::vector<std::string> &remuxes,
+                          const Settings &settings, Cache &cache, const Events &events,
+                          const std::atomic<bool> *cancel = nullptr);
 
 // The new path of a remux file matched to a reference: the reference's name
 // with the remux file's own extension, in the remux file's folder.

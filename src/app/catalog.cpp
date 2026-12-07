@@ -11,7 +11,7 @@ namespace {
 constexpr std::array<ToolInfo, 21> kTools = {{
     {"silence_checker", "Leading Silence Checker", "Leading Silence Checker", false},
     {"media_comparator", "Media Comparator", "Media Comparator", true},
-    {"video_renamer", "Video Episode Renamer", "Video Episode Renamer", false},
+    {"video_renamer", "Video Episode Renamer", "Video Episode Renamer", true},
     {"mkv_splitter", "MKV Episode Splitter", "MKV Episode Splitter", true},
     {"makemkvcon_gui", "MakeMKVCon GUI", "MakeMKVCon GUI", false},
     {"ifo_reader", "IFO Reader", "IFO Reader", false},

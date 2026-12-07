@@ -30,7 +30,8 @@ add_executable(remux-toolkit
     tools/mkv_lossless_keeper/MkvLosslessKeeperPage.cpp tools/mkv_lossless_keeper/MkvLosslessKeeperPage.h
     tools/mkv_splitter/MkvSplitterPage.cpp tools/mkv_splitter/MkvSplitterPage.h
     tools/segment_replacer/SegmentReplacerPage.cpp tools/segment_replacer/SegmentReplacerPage.h
-    tools/tmm_cleaner/TmmCleanerPage.cpp tools/tmm_cleaner/TmmCleanerPage.h)
+    tools/tmm_cleaner/TmmCleanerPage.cpp tools/tmm_cleaner/TmmCleanerPage.h
+    tools/video_renamer/VideoRenamerPage.cpp tools/video_renamer/VideoRenamerPage.h)
 
 # The window sees our modules' headers; it has no include path for FFmpeg or
 # any other library.

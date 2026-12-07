@@ -21,6 +21,30 @@ from remux_toolkit.tools.video_renamer.core.cache import MediaCache  # noqa: E40
 from remux_toolkit.tools.video_renamer.core.pipeline import MatchingPipeline  # noqa: E402
 
 
+
+
+def extract_audio_fixed(file_path, stream_index, sample_rate, start_time=0, duration_limit=None, num_channels=None):
+    """extract_audio_segment as it was meant: one channel, and no more than the limit. The Python tool puts -t after
+    the output's name, where ffmpeg ignores it, and reads a stereo track as if it were one channel (docs/TOOLS.md:
+    the native tool does not; the maintainer's decision). What is made of the sound is the Python tool's own code."""
+    import subprocess
+
+    import numpy as np
+
+    limit = ["-t", str(duration_limit)] if duration_limit else []
+    done = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start_time), "-i", str(file_path), "-map",
+                           f"0:{stream_index}", "-ac", "1", "-ar", str(sample_rate), *limit, "-f", "f32le", "-"],
+                          capture_output=True)  # fmt: skip
+    return np.frombuffer(done.stdout, dtype=np.float32) if done.returncode == 0 and done.stdout else None
+
+
+def fix_audio_reads():
+    from remux_toolkit.tools.video_renamer.matchers.audio import invariant_matcher, mfcc, peak_matcher
+
+    for module in (peak_matcher, invariant_matcher, mfcc):
+        module.extract_audio_segment = extract_audio_fixed
+
+
 class Config:
     def __init__(self, data):
         self._data = data
@@ -36,6 +60,7 @@ def files(folder):
 
 def main():
     what = sys.argv[2]
+    fix_audio_reads()
     if what == "match":
         mode, language, threshold, start, algorithm, refs, remuxes = sys.argv[3:10]
         pipeline = MatchingPipeline(MediaCache(), Config({"analysis_start_percent": int(start), "chromaprint_algorithm": int(algorithm)}),

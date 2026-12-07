@@ -9,6 +9,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QDir>
 #include <QLineEdit>
 #include <QMenu>
@@ -129,6 +130,9 @@ void MainWindow::saveScreenshots(const QString &folder) {
         tabs_->setCurrentWidget(page);
         QCoreApplication::processEvents();
         page->grab().save(QStringLiteral("%1/%2.png").arg(folder, qs(id)));
+        // a dialog of the page that is open
+        for (QDialog *dialog : page->findChildren<QDialog *>())
+            if (dialog->isVisible()) dialog->grab().save(QStringLiteral("%1/%2-dialog.png").arg(folder, qs(id)));
         // a page with tabs of its own: each of them too
         if (auto *inner = page->findChild<QTabWidget *>()) {
             for (int i = 1; i < inner->count(); i++) {
